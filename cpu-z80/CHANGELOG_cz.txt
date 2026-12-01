@@ -2,6 +2,25 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.10 (2026-12-02)
+---------------------
+Bugfix: čas přístupů na sběrnici při přijetí přerušení
+
+Přijetí INT a NMI zapisovalo na zásobník a v IM 2 četlo tabulku vektorů
+bez cpu->op_tstate (callback viděl hodnotu z předchozí instrukce). Nově
+podle Zilog UM0080 (IM 2 19 T = 7 převzetí vektoru, 6 uložení PC, 6 čtení
+adresy z tabulky): INT zápisy v T10 a T13, čtení tabulky IM 2 v T16 a T19;
+IM 0 (RST) a IM 1 13 T = 7, 3, 3; NMI 11 T = 5, 3, 3 se zápisy v T8 a T11.
+Délky přijetí se nemění. Rozdělení M-cyklů přijetí na Sharp LH0080A
+neměřeno.
+
+Čekací takty, které callbacky přidají během přijetí (z80_add_wait_states),
+se přičtou k délce přijetí; dřív se přičetly až k další instrukci.
+
+Testy:
+  - Nový tests/test_intack_timing.c: druh a op_tstate přístupů při přijetí
+    NMI, IM 0, IM 1 a IM 2, posun dalších přístupů čekáním v zápisu.
+
 v0.3.9 (2026-12-01)
 --------------------
 Bugfixy: čas přístupů na sběrnici podle délek M-cyklů, trojí čtení u ALU s (HL)

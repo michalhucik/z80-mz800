@@ -2,6 +2,28 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.10 (2026-12-02)
+---------------------
+Bugfix: bus access times during an interrupt acknowledge
+
+The INT and NMI acknowledge wrote to the stack and in IM 2 read the vector
+table without cpu->op_tstate (the callback saw the value from the previous
+instruction). Now by Zilog UM0080 (IM 2 19 T = 7 to fetch the vector, 6 to
+save PC, 6 to read the table address): INT writes at T10 and T13, IM 2
+table reads at T16 and T19; IM 0 (RST) and IM 1 13 T = 7, 3, 3; NMI 11 T =
+5, 3, 3 with writes at T8 and T11. The acknowledge lengths do not change.
+The machine cycle split of the acknowledge is not measured on the Sharp
+LH0080A.
+
+Wait states added by callbacks during the acknowledge (z80_add_wait_states)
+are added to the acknowledge length; before they were added to the next
+instruction.
+
+Tests:
+  - New tests/test_intack_timing.c: kind and op_tstate of the accesses
+    during the NMI, IM 0, IM 1 and IM 2 acknowledge, later accesses shifted
+    by a wait in a write.
+
 v0.3.9 (2026-12-01)
 --------------------
 Bugfixes: bus access times by machine cycle lengths, triple read in ALU with (HL)

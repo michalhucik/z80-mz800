@@ -37,6 +37,7 @@ extern void test_block_repeat_all(void);
 extern void test_read16_order_all(void);
 extern void test_im2_vector_all(void);
 extern void test_mcycle_timing_all(void);
+extern void test_intack_timing_all(void);
 
 /**
  * @brief Hlavni vstupni bod testovaci sady.
@@ -73,6 +74,7 @@ int main(void) {
     RUN_SUITE(test_read16_order_all);
     RUN_SUITE(test_im2_vector_all);
     RUN_SUITE(test_mcycle_timing_all);
+    RUN_SUITE(test_intack_timing_all);
 
     TEST_SUMMARY();
 }
