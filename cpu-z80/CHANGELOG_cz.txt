@@ -2,6 +2,43 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.9 (2026-12-01)
+--------------------
+Bugfixy: čas přístupů na sběrnici podle délek M-cyklů, trojí čtení u ALU s (HL)
+
+Čas přístupu na sběrnici podle délek M-cyklů Zilog UM0080:
+  cpu->op_tstate v callbacku paměti a portu nezahrnoval vnitřní takty,
+  které podle UM0080 leží před přístupem; přístup se hlásil o ně dřív.
+  Týkalo se PUSH rr, PUSH IX/IY, RST, CALL nn a CALL cc,nn (zápisy na
+  zásobník o 1 T), RET cc (čtení o 1 T), DJNZ (operand o 1 T), INC/DEC (HL)
+  a rotace/RES/SET (HL) (zápis o 1 T), EX (SP),HL/IX/IY (zápisy o 1 T),
+  RRD a RLD (zápis o 4 T), INI, IND, INIR, INDR (vstup o 1 T), OUTI, OUTD,
+  OTIR, OTDR (čtení i výstup o 1 T), LD r,(IX+d), LD (IX+d),r a ALU
+  A,(IX+d) (o 5 T), INC/DEC (IX+d) (čtení o 5 T, zápis o 6 T), LD (IX+d),n
+  (zápis o 2 T) a DD CB d op (čtení o 2 T, zápis o 3 T). Nové makro
+  TINT(n); délky instrukcí se nemění. Na Sharp LH0080A v počítači MZ-800
+  ověřeno měřením polohy čtení: INI, IND a INIR čtou port v T13,
+  LD A,(IX+d) i BIT b,(IX+d) čtou data v T19. U INI je pořadí M-cyklů
+  (4, 5, 4, 3): vstup hned po druhém M1 (UM0080 uvádí 4, 5, 3, 4).
+
+ADD/ADC/SUB/SBC A,(HL) a A,(IX+d) čtou paměť jednou:
+  Makra ADD8, ADC8, SUB8 a SBC8 vyhodnocovala argument RD() vícekrát,
+  takže tyto instrukce četly paměť třikrát (druhé a třetí čtení s
+  op_tstate za koncem instrukce). Makra teď vyhodnotí každý argument
+  jednou.
+
+LD (HL),n čte operand v T7:
+  WR(HL, FETCH()) přičetl 3 T zápisu před vyhodnocením argumentu, takže
+  operand n se četl s op_tstate 10 místo 7.
+
+Testy:
+  - Nový tests/test_mcycle_timing.c: druh a op_tstate každého přístupu na
+    sběrnici u každého opkódu (základní sada, CB, ED, DD/FD, DD CB) proti
+    sledu M-cyklů podle UM0080.
+
+Neřešeno: přijetí přerušení zapisuje na zásobník mimo instrukci bez
+op_tstate.
+
 v0.3.8 (2026-11-28)
 --------------------
 Bugfixy: bit 0 vektoru v IM 2, data-bus latch při zápisu ve fast-path

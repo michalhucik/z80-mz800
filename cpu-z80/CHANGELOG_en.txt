@@ -2,6 +2,45 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.9 (2026-12-01)
+--------------------
+Bugfixes: bus access times by machine cycle lengths, triple read in ALU with (HL)
+
+Bus access time by the machine cycle lengths of Zilog UM0080:
+  cpu->op_tstate in the memory and port callbacks did not include the
+  internal T-states that UM0080 places before an access; the access was
+  reported that much earlier. It concerned PUSH rr, PUSH IX/IY, RST,
+  CALL nn and CALL cc,nn (stack writes by 1 T), RET cc (reads by 1 T),
+  DJNZ (operand by 1 T), INC/DEC (HL) and rotate/RES/SET (HL) (write by
+  1 T), EX (SP),HL/IX/IY (writes by 1 T), RRD and RLD (write by 4 T), INI,
+  IND, INIR, INDR (input by 1 T), OUTI, OUTD, OTIR, OTDR (read and output
+  by 1 T), LD r,(IX+d), LD (IX+d),r and ALU A,(IX+d) (by 5 T), INC/DEC
+  (IX+d) (read by 5 T, write by 6 T), LD (IX+d),n (write by 2 T) and
+  DD CB d op (read by 2 T, write by 3 T). New macro TINT(n); instruction
+  lengths do not change. Verified on a Sharp LH0080A in the MZ-800 by
+  measuring the read position: INI, IND and INIR read the port at T13,
+  LD A,(IX+d) and BIT b,(IX+d) read data at T19. INI has the machine
+  cycle order (4, 5, 4, 3): the input right after the second M1 (UM0080
+  states 4, 5, 3, 4).
+
+ADD/ADC/SUB/SBC A,(HL) and A,(IX+d) read memory once:
+  The macros ADD8, ADC8, SUB8 and SBC8 evaluated an RD() argument more
+  than once, so these instructions read memory three times (the second
+  and third read with op_tstate past the end of the instruction). The
+  macros now evaluate each argument once.
+
+LD (HL),n reads the operand at T7:
+  WR(HL, FETCH()) added the 3 T of the write before evaluating the
+  argument, so the operand n was read with op_tstate 10 instead of 7.
+
+Tests:
+  - New tests/test_mcycle_timing.c: kind and op_tstate of every bus access
+    of every opcode (main set, CB, ED, DD/FD, DD CB) against the machine
+    cycle sequence of UM0080.
+
+Not handled: the interrupt acknowledge writes to the stack outside an
+instruction without op_tstate.
+
 v0.3.8 (2026-11-28)
 --------------------
 Bugfixes: IM 2 vector bit 0, data-bus latch on fast-path writes

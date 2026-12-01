@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.8 - API Reference
+  cpu-z80 v0.3.9 - API Reference
   Accurate and fast multi-instance Zilog Z-80A processor emulator
 ================================================================================
 
@@ -348,7 +348,7 @@ Files:
 6. CONSTANTS
 ================================================================================
 
-  CPU_Z80_VERSION   "v0.3.8"
+  CPU_Z80_VERSION   "v0.3.9"
 
 
 7. PROJECT INTEGRATION

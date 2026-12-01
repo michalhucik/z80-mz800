@@ -24,7 +24,7 @@
  * - DAA lookup tabulka (2048 záznamů)
  * - Inline prefix handlery
  *
- * @version v0.3.8
+ * @version v0.3.9
  */
 
 #ifndef CPU_Z80_H
@@ -403,7 +403,7 @@ typedef struct z80_s {
     u32 cycles;        /**< Aktuální T-stavy ve frame */
     u32 total_cycles;  /**< Celkový počet T-stavů */
     int wait_cycles;   /**< Extra wait states vložené I/O zařízením */
-    int op_tstate;     /**< T-stavy od začátku aktuální instrukce (inkrementován při FETCH/RD/WR/IO) */
+    int op_tstate;     /**< T-stavy od začátku aktuální instrukce: v callbacku paměti a portu konec probíhajícího přístupu na sběrnici; zahrnuje vnitřní takty před přístupem podle délek M-cyklů Zilog UM0080 (inkrementují ho FETCH/RD/WR/IO a TINT) a čekací takty z80_add_wait_states() */
 
     /* Callbacky s user_data - pro multi-instance */
     z80_mread_cb  mread_cb;     /**< Callback pro čtení z paměti */
@@ -721,6 +721,6 @@ void z80_set_post_step(z80_t *cpu, void (*fn)(z80_t *cpu, void *data), void *dat
 void z80_add_wait_states(z80_t *cpu, int wait);
 
 /** Řetězec verze knihovny. */
-#define CPU_Z80_VERSION "v0.3.8"
+#define CPU_Z80_VERSION "v0.3.9"
 
 #endif /* CPU_Z80_H */
