@@ -8,7 +8,7 @@
               PUSH/POP, conditional jump)
   Cycles:     2,214,609,436 T-states (identical across all emulators
               AND all cpu-z80 execution modes)
-  Tests:      509/509 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
+  Tests:      519/519 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
   ZEXALL:     67/67 PASS (through both the batch and the per-step core)
 
 ==============================================================================
@@ -225,4 +225,15 @@
 
   v0.3.8   Bugfix: IM 2 vector bit 0 not masked, the fast path sets the
            data-bus latch on writes too. Cycle count and ZEXALL unchanged.
+           Performance not re-measured.
+
+  v0.3.9   Bugfix: bus access times by the machine cycle lengths (internal
+           T-states before the access, TINT macro), ADD/ADC/SUB/SBC A,(HL)
+           read memory once, LD (HL),n reads the operand in T7. Instruction
+           lengths, cycle count and ZEXALL unchanged. Performance not
+           re-measured.
+
+  v0.3.10  Bugfix: bus access times during the interrupt acknowledge (stack
+           writes, IM 2 table reads); wait states added during the
+           acknowledge count to it. Cycle count and ZEXALL unchanged.
            Performance not re-measured.
