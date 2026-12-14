@@ -8,7 +8,7 @@
               PUSH/POP, conditional jump)
   Cycles:     2,214,609,436 T-states (identical across all emulators
               AND all cpu-z80 execution modes)
-  Tests:      605/605 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
+  Tests:      624/624 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
   ZEXALL:     67/67 PASS (through both the batch and the per-step core)
 
 ==============================================================================
@@ -254,3 +254,18 @@
            acceptance access timing. Changes only in the IM 0 build and in
            interrupt acceptance; cycle count and ZEXALL unchanged (ZEXALL
            3,785,306,090 T through both cores). Performance not re-measured.
+
+  v0.3.13  Bugfix: interrupt acceptance (acceptance result in the int_ack_*
+           members, a new request from intack_cb waits for the next
+           acceptance, op_tstate = 0 in acceptance callbacks) and a chain of
+           more than 64 DD/FD prefixes from memory (continuation in a new,
+           fourth core build z80_execute_memcont, per-step and batch entry
+           unchanged). Cycle count and ZEXALL unchanged (ZEXALL
+           3,785,306,090 T through both cores). Performance against v0.3.12,
+           -O2, median of 7 alternating runs (run-to-run spread up to 30 %):
+           per-step +2 % (704 -> 719 MHz), per-step + fastpath +1 %
+           (566 -> 574), batch +9 % (1901 -> 2078, within noise), dispatch
+           core not re-measured. A trial build with the same fix done as a
+           test in the z80_execute_step entry and with the int_ack_* members
+           in the middle of z80_t was 8 to 10 % slower per-step, hence the
+           fourth build.

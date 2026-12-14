@@ -7,7 +7,7 @@
               pamet, CB prefix, DD prefix, PUSH/POP, podmineny skok)
   Cykly:      2 214 609 436 T-stavu (identicky u vsech emulatoru
               I u vsech rezimu provadeni cpu-z80)
-  Testy:      605/605 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
+  Testy:      624/624 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
   ZEXALL:     67/67 PASS (pres batch i per-step jadro)
 
 ==============================================================================
@@ -240,3 +240,16 @@
            variantě IM 0 a v přijetí přerušení; počet cyklů i ZEXALL
            nezměněny (ZEXALL 3 785 306 090 T přes obě jádra). Výkon
            nepřeměřen.
+
+  v0.3.13  Bugfixy přijetí přerušení (výsledek přijetí v polích int_ack_*,
+           nová žádost z intack_cb čeká na další přijetí, op_tstate = 0
+           v callbacích přijetí) a řetěz víc než 64 prefixů DD/FD z paměti
+           (pokračování v nové, čtvrté variantě jádra z80_execute_memcont,
+           vstup per-step i batch jádra beze změny). Počet cyklů i ZEXALL
+           nezměněny (ZEXALL 3 785 306 090 T přes obě jádra). Výkon proti
+           v0.3.12, -O2, medián 7 střídavých běhů (rozptyl mezi běhy až
+           30 %): per-step +2 % (704 -> 719 MHz), per-step + fastpath +1 %
+           (566 -> 574), batch +9 % (1901 -> 2078, v šumu), dispatch jádro
+           nepřeměřeno. Ověřovací verze se stejnou opravou přes test ve
+           vstupu z80_execute_step a s poli int_ack_* uprostřed z80_t byla
+           v per-step o 8 až 10 % pomalejší, proto čtvrtá varianta.
