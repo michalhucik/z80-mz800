@@ -7,7 +7,7 @@
               pamet, CB prefix, DD prefix, PUSH/POP, podmineny skok)
   Cykly:      2 214 609 436 T-stavu (identicky u vsech emulatoru
               I u vsech rezimu provadeni cpu-z80)
-  Testy:      600/600 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
+  Testy:      605/605 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
   ZEXALL:     67/67 PASS (pres batch i per-step jadro)
 
 ==============================================================================
@@ -233,3 +233,10 @@
            (675 -> 721 MHz; dřívější měření téhož jádra -8 %, tedy v šumu),
            per-step + fastpath +1 % (595 -> 599), batch -4 % (2613 -> 2512),
            dispatch jádro -6 % (989 -> 928).
+
+  v0.3.12  Bugfixy IM 0 (řetěz s různými prefixy DD/FD, zdroj opkódů při
+           nové žádosti), odklad po EI a RETN/RETI při dotazu bez přijetí,
+           čekací takty z intack_cb v čase přístupů přijetí. Změny jen ve
+           variantě IM 0 a v přijetí přerušení; počet cyklů i ZEXALL
+           nezměněny (ZEXALL 3 785 306 090 T přes obě jádra). Výkon
+           nepřeměřen.
