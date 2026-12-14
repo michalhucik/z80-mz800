@@ -2,6 +2,88 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.11 (2026-12-14)
+---------------------
+Bugfixy: přijetí přerušení, RETN/RETI, NMI, LD A,I/R, EX (SP), hranice
+dávky, IM 0 provede instrukci z vektoru
+
+Nové veřejné členy z80_t int_vector_valid a im0_seq a výčet
+z80_im0_seq_t; jinak beze změny API.
+
+Pořadí zápisů EX (SP),HL, EX (SP),IX a EX (SP),IY:
+  Nižší bajt se zapisoval na SP před vyšším na SP+1. Podle simulace
+  netlistu (floooh, "Z80 instruction timing") jde nejdřív vyšší bajt na
+  SP+1 (T14), pak nižší na SP (T17), jako u PUSH. Obsah paměti je stejný,
+  liší se pořadí zápisů na sběrnici.
+
+NMI zachová IFF2:
+  Přijetí NMI kopírovalo IFF1 do IFF2; vnořené NMI tak smazalo IFF2
+  a RETN nechalo přerušení zakázaná. Přijetí NMI nově nuluje jen IFF1
+  (Sean Young, The Undocumented Z80 Documented, kap. 5.3).
+
+RETN a RETI odkládají maskované přerušení; RETI je jen ED 4D:
+  RETN a RETI, které změní IFF1 z 0 na 1, odloží přijetí maskovaného
+  přerušení o jednu instrukci jako EI (ei_delay; IFF1 se podle simulace
+  netlistu nastaví až v M1 další instrukce). Aliasy ED 5D, 6D, 7D jsou
+  RETN: nevolají reti_cb a hlásí Z80_IFF_REASON_RETN (Z80 PIO sleduje na
+  sběrnici jen ED 4D).
+
+LD A,I / LD A,R a hned přerušení:
+  INT přijaté hned na konci LD A,I / LD A,R vynuluje P/V (Zilog UM0080;
+  změřeno na Sharp LH0080A v MZ-800 2026-12-13). Značku ld_a_ir nově
+  zpracuje samo přijetí a zanikne se začátkem další instrukce, i když
+  žádost přijde mezi dvěma voláními z80_step. Přijetí NMI P/V nemění
+  (hypotéza, neměřeno).
+
+z80_irq s vektorem 00h:
+  z80_irq(cpu, 0x00) četlo vektor přes intread_cb, protože o čtení
+  rozhodovalo int_vector == 0. Nový člen int_vector_valid (nastaví
+  z80_irq, smaže z80_int a reset); po přijetí drží int_vector skutečně
+  použitý vektor.
+
+Hranice instrukcí v dávce (z80_execute):
+  Batch jádro zjišťovalo přerušení a volalo post_step až po vyčerpání
+  rozpočtu a odklad po EI mazalo i při návratu, takže výsledek závisel na
+  velikosti dávky. Hranice instrukcí se nově chovají jako u opakovaného
+  z80_step: post_step po každé instrukci, přijetí na první možné hranici
+  (i žádost zadaná z callbacku), odklad po EI a RETN/RETI přežije konec
+  dávky. WAIT přidaný v post_step se započte jednou (i v z80_step).
+
+IM 0 provede instrukci danou vektorem:
+  IM 0 vždy provedlo RST (vector & 38h). Nově je vektor opkódem libovolné
+  instrukce (změřeno na Sharp LH0080A v MZ-800 2026-12-13 s CB, DD
+  a vícebajtovými instrukcemi): opkódy, i bajt za prefixem CB, DD, ED, FD,
+  dodá zdroj přerušení (intread_cb u z80_int, znovu vektor u z80_irq),
+  operandy se čtou z paměti na adrese PC a PC se nezvyšuje (CALL a RST
+  uloží PC přerušeného programu); +2 T za každý opkód ze zdroje (u bajtu
+  za prefixem neověřeno). Na MZ-800 se s vektorem DDh stroj zastavil,
+  jak předpovídá model (bajt za prefixem je znovu DDh, řetěz DD DD DD ...
+  nekončí; FD neměřeno). Řetěz
+  DD/FD ze zdroje drží im0_seq: každý z80_step zpracuje
+  jeden prefix a nic se nepřijme (ani NMI, hypotéza). Instrukci dekóduje
+  třetí varianta z80_execute.inc (z80_execute_im0, interní). Háčky call_cb
+  a cpu_ctrl_event (RST) se pro instrukci z IM 0 nevolají.
+
+Výkon: počet cyklů benchmarku beze změny, viz docs/benchmark_cz.txt.
+
+Testy:
+  - Nový tests/test_im0.c (24): instrukce z vektoru, operandy z PC bez
+    zvýšení, bajt za prefixem ze zdroje, řetěz DD/FD v im0_seq, časování,
+    háčky, registrová cache v dávce.
+  - Nový tests/test_batch_boundary.c (20): post_step a přijetí přerušení
+    na každé hranici dávky, odklad po EI přes hranici dávek.
+  - Nový tests/test_int_vector_source.c (13): explicitní vektor 00h,
+    vektor ze sběrnice, int_vector po přijetí.
+  - Nový tests/test_ld_a_ir_int.c (9): P/V po LD A,I / LD A,R s přijatým
+    INT, NMI, pozdější instrukce, reset.
+  - tests/test_ei_delay.c: test, že dávka na konci maže ei_delay,
+    nahrazen opačným; RETN, RETI a ED 5D odloží INT.
+  - tests/test_iff_change.c: reti_cb jen pro ED 4D, vnořené NMI zachová
+    IFF2, NMI po DI.
+  - tests/test_push_order.c: pořadí zápisů a T-stavy EX (SP),HL/IX/IY.
+  Na v0.3.10 selže 61 z 82 nových nebo změněných testů; ostatní hlídají
+  chování, které v0.3.10 už mělo.
+
 v0.3.10 (2026-12-02)
 ---------------------
 Bugfix: čas přístupů na sběrnici při přijetí přerušení

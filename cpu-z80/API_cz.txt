@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.10 - API dokumentace
+  cpu-z80 v0.3.11 - API dokumentace
   Přesný a rychlý multi-instance emulátor procesoru Zilog Z-80A
 ================================================================================
 
@@ -229,11 +229,18 @@ Soubory:
     Provede právě jednu instrukci; vrátí její T-stavy. Používá per-step
     jádro: hlavní registry žijí přímo v cpu-> (žádný prolog/epilog
     registrové cache per volání). Pro cycle-accurate hosty synchronizující
-    periferie po jedné instrukci.
+    periferie po jedné instrukci. Při cpu->im0_seq (nedokončené přijetí
+    v IM 0, viz 4.3) zpracuje místo instrukce další prefix ze zdroje
+    přerušení.
 
   int z80_execute(z80_t *cpu, int target_cycles);
     Provádí instrukce dokud nedosáhne target_cycles T-stavů; vrátí skutečný
-    počet (>= target_cycles). Používá batch jádro: hlavní registry jsou
+    počet (obvykle >= target_cycles; méně po HALT a při cpu->im0_seq, kdy
+    volání zpracuje jeden prefix ze zdroje IM 0). Hranice instrukcí jako
+    u opakovaného z80_step() (od v0.3.11): post_step po každé instrukci,
+    přijetí přerušení na první možné hranici (i žádost z callbacku během
+    dávky), odklad po EI a RETN/RETI právě jedna instrukce i přes konec
+    dávky. Používá batch jádro: hlavní registry jsou
     cachované v C lokálech a prolog/epilog je amortizován na celou dávku -
     nejrychlejší pro ne-cycle-accurate dávkové provádění, ale nevrací se do
     hostitele uprostřed instrukce.
@@ -246,15 +253,27 @@ Soubory:
 -------------
 
   void z80_int(z80_t *cpu);
-    Vyvolání maskovaného přerušení. Vektor se čte přes intread callback.
+    Vyvolání maskovaného přerušení. Vektor se čte přes intread callback
+    až při přijetí.
 
   void z80_irq(z80_t *cpu, u8 vector);
-    Vyvolání maskovaného přerušení s explicitním vektorem.
-    IM0: vector & 0x38, IM1: ignorován, IM2: (I << 8) | vector (bit 0 se
-    nemaskuje, od v0.3.8).
+    Vyvolání maskovaného přerušení s explicitním vektorem (použije se
+    přímo, i 00h; intread se nevolá).
+    IM0: vektor je opkód instrukce (viz níže), IM1: ignorován,
+    IM2: (I << 8) | vector (bit 0 se nemaskuje, od v0.3.8).
+
+  IM 0 (od v0.3.11, změřeno na Sharp LH0080A v MZ-800): přijetí provede
+    instrukci, jejímž opkódem je vektor. Opkódy (i bajt za prefixem CB,
+    DD, ED, FD) dodá zdroj přerušení: intread callback u z80_int, znovu
+    vektor u z80_irq. Operandy se čtou z paměti na adrese PC a PC se
+    nezvyšuje (CALL a RST uloží PC přerušeného programu). Délka = délka
+    instrukce + 2 T za každý opkód ze zdroje. Řetěz DD/FD ze zdroje
+    přijetí nedokončí: cpu->im0_seq zůstane nastavený, každý další
+    z80_step zpracuje jeden prefix a nic se nepřijme (ani NMI). Háčky
+    call_cb a cpu_ctrl_event (RST) se pro instrukci z IM 0 nevolají.
 
   void z80_nmi(z80_t *cpu);
-    Vyvolání NMI (skok na 0x0066, IFF2 = IFF1, IFF1 = 0). 11T.
+    Vyvolání NMI (skok na 0x0066, IFF1 = 0, IFF2 beze změny). 11T.
 
 4.4 Přístup k registrům
 ------------------------
@@ -290,6 +309,8 @@ Soubory:
   void z80_set_call(z80_t *cpu, z80_call_cb fn, void *data);
   void z80_set_ret(z80_t *cpu, z80_ret_cb fn, void *data);
   void z80_set_post_step(z80_t *cpu, void (*fn)(z80_t *, void *), void *data);
+    post_step se volá po každé dokončené instrukci (z80_step i z80_execute),
+    ne po přijetí přerušení; WAIT přidaný v něm se započte jednou.
 
   Všechny event callbacky (ei/di/im/halt/nmi/iff_change/cpu_ctrl_event/
   call/ret) mají default NULL (no-op). Při NULL hodnotě provede
@@ -346,7 +367,7 @@ Soubory:
 6. KONSTANTY
 ================================================================================
 
-  CPU_Z80_VERSION   "v0.3.10"
+  CPU_Z80_VERSION   "v0.3.11"
 
 
 7. INTEGRACE DO PROJEKTU

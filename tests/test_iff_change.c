@@ -7,9 +7,13 @@
  *   - EI -> reason EI, IFF1 = 1, IFF2 = 1
  *   - přijetí INT v IM 1, IM 2 a IM 0 (RST 38h) -> reason INT_ACK,
  *     IFF1 = 0, IFF2 = 0
- *   - přijetí NMI -> reason NMI_ACK, IFF1 = 0, IFF2 = původní IFF1
+ *   - přijetí NMI -> reason NMI_ACK, IFF1 = 0, IFF2 beze změny
+ *   - vnořené NMI nezmění IFF2 (Sean Young, The Undocumented Z80
+ *     Documented v0.91 kap. 5.3), NMI po DI nechá IFF1 = IFF2 = 0
  *   - RETN po NMI -> reason RETN, IFF1 <- IFF2
  *   - RETI -> reason RETI, IFF1 <- IFF2
+ *   - reti_cb a reason RETI jen pro ED 4D; aliasy ED 55, 5D, 65, 6D, 75, 7D
+ *     jsou RETN (Z80 PIO sleduje sekvenci ED 4D)
  *   - z80_reset -> reason RESET, IFF1 = 0, IFF2 = 0, user_data zachována
  *   - NULL callback -> žádný pád, instrukce proběhne normálně
  *   - dílčí callbacky ei/di/intack/reti/nmi dál volané beze změny
@@ -227,7 +231,7 @@ static void test_im0_int_ack_fires_int_ack(void) {
 }
 
 /**
- * @brief Přijetí NMI volá callback s reason NMI_ACK; IFF2 zachová původní IFF1.
+ * @brief Přijetí NMI volá callback s reason NMI_ACK; IFF2 se nemění.
  *
  * z80_nmi() sám volá jen nmi_cb (assertion), iff_change až při přijetí.
  */
@@ -248,7 +252,7 @@ static void test_nmi_ack_fires_nmi_ack(void) {
     ASSERT_EQ(iff_track.fire_count, prev_fire);  /* zatím bez iff_change */
     (void)step();  /* přijetí NMI + HALT */
     ASSERT_EQ(cpu->iff1, 0);
-    ASSERT_EQ(cpu->iff2, 1);  /* kopie původního IFF1 */
+    ASSERT_EQ(cpu->iff2, 1);  /* beze změny (EI ho nastavil na 1) */
     ASSERT_EQ(iff_track.last_reason, Z80_IFF_REASON_NMI_ACK);
     ASSERT_EQ(iff_track.last_iff1, 0);
     ASSERT_EQ(iff_track.last_iff2, 1);
@@ -307,6 +311,51 @@ static void test_reti_fires_reti(void) {
     TEST_END();
 }
 
+/**
+ * @brief Provede jednu instrukci ED op na 0100h s návratem 2000h na zásobníku.
+ *
+ * IFF1 = 0, IFF2 = 1 (jako v obsluze NMI); ověří cíl, SP a IFF1 <- IFF2.
+ *
+ * @param op Druhý bajt instrukce ED (RETN, RETI nebo alias).
+ */
+static void iff_run_ed_ret(u8 op) {
+    test_ram[0x0100] = 0xED; test_ram[0x0101] = op;
+    test_ram[0xF000] = 0x00; test_ram[0xF001] = 0x20;
+    cpu->pc = 0x0100;
+    cpu->sp = 0xF000;
+    cpu->iff1 = 0;
+    cpu->iff2 = 1;
+    (void)step();
+    ASSERT_EQ(cpu->pc, 0x2000);
+    ASSERT_EQ(cpu->sp, 0xF002);
+    ASSERT_EQ(cpu->iff1, 1);
+}
+
+/**
+ * @brief reti_cb se volá jen pro RETI = ED 4D (reason RETI).
+ *
+ * Aliasy ED 5D, 6D, 7D a RETN ED 45, 55, 65, 75 reti_cb nevolají a hlásí
+ * reason RETN. Jinak by alias uvolnil Z80 PIO, které čeká na sekvenci ED 4D.
+ */
+static void test_reti_cb_only_for_ed4d(void) {
+    static const u8 retn_ops[] = { 0x45, 0x55, 0x5D, 0x65, 0x6D, 0x75, 0x7D };
+    TEST_BEGIN("iff_change: reti_cb only for ED 4D, aliases report RETN");
+    iff_setup();
+
+    iff_run_ed_ret(0x4D);
+    ASSERT_EQ(iff_track.reti_count, 1);
+    ASSERT_EQ(iff_track.last_reason, Z80_IFF_REASON_RETI);
+
+    for (size_t k = 0; k < sizeof(retn_ops); k++) {
+        int prev_fire = iff_track.fire_count;
+        iff_run_ed_ret(retn_ops[k]);
+        ASSERT_EQ(iff_track.reti_count, 1);      /* alias nevolá reti_cb */
+        ASSERT_EQ(iff_track.last_reason, Z80_IFF_REASON_RETN);
+        ASSERT_EQ(iff_track.fire_count, prev_fire + 1);
+    }
+    TEST_END();
+}
+
 /** @brief z80_reset volá callback s reason RESET; callback i user_data reset přežijí. */
 static void test_reset_fires_reset(void) {
     TEST_BEGIN("iff_change: z80_reset fires reason RESET");
@@ -355,6 +404,79 @@ static void test_baseline_callbacks_unchanged(void) {
     TEST_END();
 }
 
+/**
+ * @brief Vnořené NMI zachová IFF2 a dvě RETN obnoví stav před prvním NMI.
+ *
+ * Přijetí NMI nuluje jen IFF1, IFF2 se nemění (Sean Young, The Undocumented
+ * Z80 Documented v0.91 kap. 5.3). Kdyby přijetí kopírovalo IFF1 do IFF2,
+ * druhé NMI by IFF2 smazalo a RETN by po návratu nechal přerušení zakázaná.
+ *
+ * Krok s čekajícím NMI provede přijetí i první instrukci obsluhy (NOP
+ * na 0066h).
+ */
+static void test_nested_nmi_keeps_iff2(void) {
+    TEST_BEGIN("iff_change: nested NMI keeps IFF2, two RETN restore it");
+    iff_setup();
+    test_ram[0x0066] = 0x00;                            /* NOP */
+    test_ram[0x0067] = 0xED; test_ram[0x0068] = 0x45;   /* RETN */
+    cpu->pc = 0x2000;
+    cpu->sp = 0xF000;
+    cpu->iff1 = 1;
+    cpu->iff2 = 1;
+
+    z80_nmi(cpu);
+    ASSERT_EQ(step(), 11 + 4);    /* NMI + NOP */
+    ASSERT_EQ(cpu->pc, 0x0067);
+    ASSERT_EQ(cpu->sp, 0xEFFE);
+    ASSERT_EQ(test_ram[0xEFFE], 0x00);
+    ASSERT_EQ(test_ram[0xEFFF], 0x20);
+    ASSERT_EQ(cpu->iff1, 0);
+    ASSERT_EQ(cpu->iff2, 1);
+
+    int prev_fire = iff_track.fire_count;
+    z80_nmi(cpu);
+    ASSERT_EQ(step(), 11 + 4);    /* druhé NMI + NOP */
+    ASSERT_EQ(cpu->pc, 0x0067);
+    ASSERT_EQ(cpu->sp, 0xEFFC);
+    ASSERT_EQ(test_ram[0xEFFC], 0x67);
+    ASSERT_EQ(test_ram[0xEFFD], 0x00);
+    ASSERT_EQ(cpu->iff1, 0);
+    ASSERT_EQ(cpu->iff2, 1);      /* NMI IFF2 nemění */
+    /* Notifikace přijetí NMI i bez změny hodnot. */
+    ASSERT_EQ(iff_track.fire_count, prev_fire + 1);
+    ASSERT_EQ(iff_track.last_reason, Z80_IFF_REASON_NMI_ACK);
+
+    ASSERT_EQ(step(), 14);        /* RETN do 0067h */
+    ASSERT_EQ(cpu->pc, 0x0067);
+    ASSERT_EQ(cpu->iff1, 1);
+    ASSERT_EQ(cpu->iff2, 1);
+    ASSERT_EQ(step(), 14);        /* RETN do 2000h */
+    ASSERT_EQ(cpu->pc, 0x2000);
+    ASSERT_EQ(cpu->sp, 0xF000);
+    ASSERT_EQ(cpu->iff1, 1);
+    ASSERT_EQ(cpu->iff2, 1);
+    TEST_END();
+}
+
+/** @brief NMI při zakázaných přerušeních (po DI) nechá IFF1 = IFF2 = 0 a RETN je nepovolí. */
+static void test_nmi_after_di_keeps_iff_zero(void) {
+    TEST_BEGIN("iff_change: NMI with interrupts disabled keeps IFF1 = IFF2 = 0");
+    iff_setup();
+    test_ram[0x0066] = 0xED; test_ram[0x0067] = 0x45;   /* RETN */
+    cpu->pc = 0x2000;
+    cpu->sp = 0xF000;
+    cpu->iff1 = 0;
+    cpu->iff2 = 0;
+
+    z80_nmi(cpu);
+    (void)step();                 /* NMI + RETN */
+    ASSERT_EQ(cpu->pc, 0x2000);
+    ASSERT_EQ(cpu->sp, 0xF000);
+    ASSERT_EQ(cpu->iff1, 0);
+    ASSERT_EQ(cpu->iff2, 0);
+    TEST_END();
+}
+
 /* ========== Hlavní runner ========== */
 
 /**
@@ -369,7 +491,10 @@ void test_iff_change_all(void) {
     test_nmi_ack_fires_nmi_ack();
     test_retn_fires_retn();
     test_reti_fires_reti();
+    test_reti_cb_only_for_ed4d();
     test_reset_fires_reset();
     test_null_cb_no_crash();
     test_baseline_callbacks_unchanged();
+    test_nested_nmi_keeps_iff2();
+    test_nmi_after_di_keeps_iff_zero();
 }

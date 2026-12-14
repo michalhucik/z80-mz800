@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.10 - API Reference
+  cpu-z80 v0.3.11 - API Reference
   Accurate and fast multi-instance Zilog Z-80A processor emulator
 ================================================================================
 
@@ -230,11 +230,19 @@ Files:
     Execute exactly one instruction; return its T-states. Uses the
     per-step core: main registers live directly in cpu-> (no register-cache
     prologue/epilogue per call). Use this for cycle-accurate hosts that
-    synchronise peripherals per instruction.
+    synchronise peripherals per instruction. With cpu->im0_seq set
+    (unfinished IM 0 acknowledge, see 4.3) it processes the next prefix
+    from the interrupt source instead.
 
   int z80_execute(z80_t *cpu, int target_cycles);
     Execute instructions until target_cycles T-states are reached; return
-    the actual count (>= target_cycles). Uses the batch core: main
+    the actual count (usually >= target_cycles; less after HALT and with
+    cpu->im0_seq set, when the call processes one IM 0 prefix).
+    Instruction boundaries behave as with repeated z80_step() (since
+    v0.3.11): post_step after every instruction, interrupt accepted at the
+    first possible boundary (also a request raised from a callback inside
+    the batch), the delay after EI and RETN/RETI is exactly one instruction
+    even across the end of a batch. Uses the batch core: main
     registers are cached in C locals and the prologue/epilogue is amortised
     over the batch - fastest for non-cycle-accurate bulk execution, but it
     does not return to the host mid-instruction.
@@ -247,15 +255,29 @@ Files:
 --------------
 
   void z80_int(z80_t *cpu);
-    Trigger maskable interrupt. Vector is read via intread callback.
+    Trigger maskable interrupt. Vector is read via intread callback
+    at acceptance.
 
   void z80_irq(z80_t *cpu, u8 vector);
-    Trigger maskable interrupt with explicit vector.
-    IM0: vector & 0x38, IM1: ignored, IM2: (I << 8) | vector (bit 0 is not
-    masked, since v0.3.8).
+    Trigger maskable interrupt with explicit vector (used as is, 00h
+    included; intread is not called).
+    IM0: the vector is an instruction opcode (see below), IM1: ignored,
+    IM2: (I << 8) | vector (bit 0 is not masked, since v0.3.8).
+
+  IM 0 (since v0.3.11, measured on a Sharp LH0080A in the MZ-800): the
+    acknowledge executes the instruction whose opcode is the vector.
+    Opcodes (also the byte after a CB, DD, ED, FD prefix) come from the
+    interrupt source: the intread callback for z80_int, the vector again
+    for z80_irq. Operands are read from memory at PC and PC is not
+    incremented (CALL and RST push the PC of the interrupted program).
+    Length = instruction length + 2 T per opcode from the source. A
+    DD/FD chain from the source leaves the acknowledge unfinished:
+    cpu->im0_seq stays set, each further z80_step processes one prefix
+    and nothing is accepted (not even NMI). The call_cb and
+    cpu_ctrl_event (RST) hooks are not called for an IM 0 instruction.
 
   void z80_nmi(z80_t *cpu);
-    Trigger NMI (jump to 0x0066, IFF2 = IFF1, IFF1 = 0). 11T.
+    Trigger NMI (jump to 0x0066, IFF1 = 0, IFF2 unchanged). 11T.
 
 4.4 Register access
 -------------------
@@ -291,6 +313,9 @@ Files:
   void z80_set_call(z80_t *cpu, z80_call_cb fn, void *data);
   void z80_set_ret(z80_t *cpu, z80_ret_cb fn, void *data);
   void z80_set_post_step(z80_t *cpu, void (*fn)(z80_t *, void *), void *data);
+    post_step runs after every completed instruction (z80_step and
+    z80_execute), not after interrupt acceptance; WAIT added in it is
+    counted once.
 
   All event callbacks (ei/di/im/halt/nmi/iff_change/cpu_ctrl_event/
   call/ret) default to NULL (no-op). When NULL, the dispatch loop takes
@@ -348,7 +373,7 @@ Files:
 6. CONSTANTS
 ================================================================================
 
-  CPU_Z80_VERSION   "v0.3.10"
+  CPU_Z80_VERSION   "v0.3.11"
 
 
 7. PROJECT INTEGRATION

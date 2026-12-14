@@ -32,7 +32,11 @@ TEST_SRCS = test_main.c \
             test_read16_order.c \
             test_im2_vector.c \
             test_mcycle_timing.c \
-            test_intack_timing.c
+            test_intack_timing.c \
+            test_ld_a_ir_int.c \
+            test_batch_boundary.c \
+            test_int_vector_source.c \
+            test_im0.c
 
 # Emulator zdrojovy soubor
 Z80_SRC = $(CPU_Z80_DIR)/cpu/z80.c

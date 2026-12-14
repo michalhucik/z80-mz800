@@ -12,6 +12,10 @@
  *   - PUSH BC, PUSH IX, CALL nn, CALL NZ,nn (splněno), RST 38h
  *   - přijetí NMI, INT v IM 0 (vektor RST 38h), IM 1, IM 2
  *   - LD (nn),HL a LD (nn),BC (ED 43) zůstávají nižší bajt dřív
+ *   - EX (SP),HL / IX / IY: čtení nižšího bajtu z SP, vyššího z SP+1, pak
+ *     zápis vyššího bajtu na SP+1 a nižšího na SP (floooh, Z80 instruction
+ *     timing, simulace netlistu: zápis H na SP+1 v T12-14, L na SP
+ *     v T15-17). UM0080 pořadí neuvádí.
  */
 
 #include "test_framework.h"
@@ -23,6 +27,7 @@
 typedef struct {
     u16 addr;  /**< Adresa zápisu. */
     u8  value; /**< Zapsaná hodnota. */
+    int tstate; /**< cpu->op_tstate v okamžiku zápisu (konec M-cyklu). */
 } po_write_t;
 
 /** Zápisy od posledního po_clear_writes(). */
@@ -31,20 +36,30 @@ static po_write_t po_writes[PO_MAX_WRITES];
 static int po_nwrites = 0;
 /** Vektor přerušení vracený callbackem intread (IM 0 / IM 2). */
 static u8 po_int_vector = 0xFF;
+/** Čekací takty, které callback přidá při prvním zápisu po po_clear_writes() (0 = žádné). */
+static int po_wait_on_first_write = 0;
 
 /**
- * @brief Callback zápisu do paměti, který navíc zaznamenává pořadí zápisů.
- * @param cpu       Ukazatel na CPU instanci (nepoužit).
+ * @brief Callback zápisu do paměti, který navíc zaznamenává pořadí a čas zápisů.
+ *
+ * Při prvním zápisu po po_clear_writes() přidá po_wait_on_first_write
+ * čekacích taktů (z80_add_wait_states).
+ *
+ * @param cpu       Ukazatel na CPU instanci.
  * @param addr      Adresa zápisu.
  * @param value     Zapisovaný bajt.
  * @param user_data Uživatelská data (nepoužita).
  */
 static void po_mwrite(z80_t *cpu, u16 addr, u8 value, void *user_data) {
-    (void)cpu; (void)user_data;
+    (void)user_data;
     test_ram[addr] = value;
     if (po_nwrites < PO_MAX_WRITES) {
         po_writes[po_nwrites].addr = addr;
         po_writes[po_nwrites].value = value;
+        po_writes[po_nwrites].tstate = cpu->op_tstate;
+    }
+    if (po_nwrites == 0 && po_wait_on_first_write > 0) {
+        z80_add_wait_states(cpu, po_wait_on_first_write);
     }
     po_nwrites++;
 }
@@ -70,6 +85,7 @@ static void po_setup(void) {
     z80_set_intread(cpu, po_intread, NULL);
     po_nwrites = 0;
     po_int_vector = 0xFF;
+    po_wait_on_first_write = 0;
 }
 
 /** @brief Smaže záznam zápisů (před měřenou instrukcí). */
@@ -285,6 +301,115 @@ static void test_ld_nn_bc_low_byte_first(void) {
     TEST_END();
 }
 
+/**
+ * @brief Provede EX (SP),rr a ověří pořadí, čas zápisů a výsledek.
+ *
+ * Paměť od SP obsahuje CDh, ABh, registr 1234h. Po instrukci platí
+ * rr = WZ = ABCDh, SP i AF beze změny, na zásobníku 34h, 12h.
+ *
+ * @param prefix   0 pro EX (SP),HL, DDh pro IX, FDh pro IY.
+ * @param sp       Hodnota SP (i FFFFh: vyšší bajt jde na 0000h).
+ * @param wait     Čekací takty přidané při prvním zápisu.
+ * @param t_first  Očekávaný op_tstate prvního zápisu.
+ * @param t_second Očekávaný op_tstate druhého zápisu.
+ * @param total    Očekávaná délka instrukce (z80_step).
+ * @pre po_setup() proběhl.
+ */
+static void run_ex_sp(u8 prefix, u16 sp, int wait, int t_first, int t_second, int total) {
+    const u16 sp1 = (u16)(sp + 1);
+    u16 pc = 0x2000;
+    if (prefix) test_ram[pc++] = prefix;
+    test_ram[pc] = 0xE3;
+    test_ram[sp] = 0xCD;
+    test_ram[sp1] = 0xAB;
+    z80_set_reg(cpu, Z80_REG_PC, 0x2000);
+    z80_set_reg(cpu, Z80_REG_SP, sp);
+    z80_reg_t reg = (prefix == 0xDD) ? Z80_REG_IX : (prefix == 0xFD) ? Z80_REG_IY : Z80_REG_HL;
+    z80_set_reg(cpu, reg, 0x1234);
+    u16 af_before = z80_get_reg(cpu, Z80_REG_AF);
+    po_clear_writes();
+    po_wait_on_first_write = wait;
+
+    int t = step();
+
+    ASSERT_EQ(po_nwrites, 2);
+    ASSERT_EQ(po_writes[0].addr, sp1);       /* první zápis na SP+1 */
+    ASSERT_EQ(po_writes[0].value, 0x12);     /* ... a je to vyšší bajt */
+    ASSERT_EQ(po_writes[0].tstate, t_first);
+    ASSERT_EQ(po_writes[1].addr, sp);        /* druhý zápis na SP */
+    ASSERT_EQ(po_writes[1].value, 0x34);
+    ASSERT_EQ(po_writes[1].tstate, t_second);
+    ASSERT_EQ(t, total);
+    ASSERT_EQ(z80_get_reg(cpu, reg), 0xABCD);
+    ASSERT_EQ(z80_get_reg(cpu, Z80_REG_WZ), 0xABCD);
+    ASSERT_EQ(z80_get_reg(cpu, Z80_REG_SP), sp);
+    ASSERT_EQ(z80_get_reg(cpu, Z80_REG_AF), af_before);
+    ASSERT_EQ(test_ram[sp], 0x34);
+    ASSERT_EQ(test_ram[sp1], 0x12);
+}
+
+/** @brief EX (SP),HL: vyšší bajt na SP+1 v T14, nižší na SP v T17, 19 T. */
+static void test_ex_sp_hl_high_byte_first(void) {
+    TEST_BEGIN("EX (SP),HL writes the high byte to SP+1 first");
+    po_setup();
+    run_ex_sp(0x00, 0x8000, 0, 14, 17, 19);
+    TEST_END();
+}
+
+/** @brief EX (SP),IX: vyšší bajt na SP+1 v T18, nižší na SP v T21, 23 T. */
+static void test_ex_sp_ix_high_byte_first(void) {
+    TEST_BEGIN("EX (SP),IX writes the high byte to SP+1 first");
+    po_setup();
+    run_ex_sp(0xDD, 0x8000, 0, 18, 21, 23);
+    TEST_END();
+}
+
+/** @brief EX (SP),IY: vyšší bajt na SP+1 v T18, nižší na SP v T21, 23 T. */
+static void test_ex_sp_iy_high_byte_first(void) {
+    TEST_BEGIN("EX (SP),IY writes the high byte to SP+1 first");
+    po_setup();
+    run_ex_sp(0xFD, 0x8000, 0, 18, 21, 23);
+    TEST_END();
+}
+
+/** @brief EX (SP),HL s lichým SP 7FFFh. */
+static void test_ex_sp_hl_odd_sp(void) {
+    TEST_BEGIN("EX (SP),HL with odd SP 7FFFh");
+    po_setup();
+    run_ex_sp(0x00, 0x7FFF, 0, 14, 17, 19);
+    TEST_END();
+}
+
+/** @brief EX (SP),HL se SP = FFFFh: vyšší bajt jde jako první na 0000h. */
+static void test_ex_sp_hl_sp_wrap(void) {
+    TEST_BEGIN("EX (SP),HL with SP = FFFFh writes the high byte to 0000h");
+    po_setup();
+    run_ex_sp(0x00, 0xFFFF, 0, 14, 17, 19);
+    TEST_END();
+}
+
+/** @brief EX (SP),HL a 2 T čekání při prvním zápisu: druhý zápis T19, celkem 21 T. */
+static void test_ex_sp_hl_wait_on_first_write(void) {
+    TEST_BEGIN("EX (SP),HL with a 2 T wait in the first write");
+    po_setup();
+    run_ex_sp(0x00, 0x8000, 2, 14, 19, 21);
+    /* Další instrukce (NOP) čekání nezdědí. */
+    po_wait_on_first_write = 0;
+    test_ram[0x2001] = 0x00;
+    ASSERT_EQ(step(), 4);
+    TEST_END();
+}
+
+/** @brief EX (SP),IX a EX (SP),IY s 2 T čekání při prvním zápisu: 25 T. */
+static void test_ex_sp_idx_wait_on_first_write(void) {
+    TEST_BEGIN("EX (SP),IX / IY with a 2 T wait in the first write");
+    po_setup();
+    run_ex_sp(0xDD, 0x8000, 2, 18, 23, 25);
+    po_setup();
+    run_ex_sp(0xFD, 0x8000, 2, 18, 23, 25);
+    TEST_END();
+}
+
 /* ========== Hlavní runner ========== */
 
 /**
@@ -302,4 +427,11 @@ void test_push_order_all(void) {
     test_nmi_high_byte_first();
     test_ld_nn_hl_low_byte_first();
     test_ld_nn_bc_low_byte_first();
+    test_ex_sp_hl_high_byte_first();
+    test_ex_sp_ix_high_byte_first();
+    test_ex_sp_iy_high_byte_first();
+    test_ex_sp_hl_odd_sp();
+    test_ex_sp_hl_sp_wrap();
+    test_ex_sp_hl_wait_on_first_write();
+    test_ex_sp_idx_wait_on_first_write();
 }

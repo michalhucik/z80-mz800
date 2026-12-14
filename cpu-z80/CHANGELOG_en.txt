@@ -2,6 +2,92 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.11 (2026-12-14)
+---------------------
+Bugfixes: interrupt acknowledge, RETN/RETI, NMI, LD A,I/R, EX (SP), batch
+boundaries, IM 0 executes the instruction from the vector
+
+New public z80_t members int_vector_valid and im0_seq and the enum
+z80_im0_seq_t; otherwise no API change.
+
+EX (SP),HL, EX (SP),IX and EX (SP),IY write order:
+  The low byte was written to SP before the high byte to SP+1. By the
+  netlist simulation (floooh, "Z80 instruction timing") the high byte
+  goes to SP+1 first (T14), then the low byte to SP (T17), as with PUSH.
+  Memory content is the same, the order of writes on the bus differs.
+
+NMI keeps IFF2:
+  The NMI acknowledge copied IFF1 to IFF2; a nested NMI thus cleared IFF2
+  and RETN left interrupts disabled. The NMI acknowledge now clears only
+  IFF1 (Sean Young, The Undocumented Z80 Documented, chapter 5.3).
+
+RETN and RETI delay a maskable interrupt; RETI is only ED 4D:
+  RETN and RETI that change IFF1 from 0 to 1 delay the acceptance of a
+  maskable interrupt by one instruction like EI (ei_delay; IFF1 is set in
+  the M1 of the next instruction by the netlist simulation). The aliases
+  ED 5D, 6D, 7D are RETN: they do not call reti_cb and report
+  Z80_IFF_REASON_RETN (a Z80 PIO watches the bus for ED 4D only).
+
+LD A,I / LD A,R followed by an interrupt:
+  An INT accepted right at the end of LD A,I / LD A,R clears P/V (Zilog
+  UM0080; measured on a Sharp LH0080A in the MZ-800 2026-12-13). The
+  ld_a_ir mark is now handled in the acknowledge itself and ends with the
+  start of the next instruction, also when the request arrives between
+  two z80_step calls. The NMI acknowledge does not change P/V
+  (hypothesis, not measured).
+
+z80_irq with vector 00h:
+  z80_irq(cpu, 0x00) read the vector through intread_cb, because the read
+  was decided by int_vector == 0. New member int_vector_valid (set by
+  z80_irq, cleared by z80_int and reset); after the acknowledge
+  int_vector holds the vector actually used.
+
+Batch boundaries (z80_execute):
+  The batch core checked interrupts and called post_step only after the
+  budget ran out and cleared the EI delay also on return, so the result
+  depended on the batch size. Instruction boundaries now behave as with
+  repeated z80_step: post_step after every instruction, acceptance at the
+  first possible boundary (also a request raised from a callback), the
+  delay after EI and RETN/RETI survives the end of a batch. WAIT added in
+  post_step is counted once (also in z80_step).
+
+IM 0 executes the instruction given by the vector:
+  IM 0 always executed RST (vector & 38h). Now the vector is the opcode of
+  any instruction (measured on a Sharp LH0080A in the MZ-800 2026-12-13
+  with CB, DD and multi-byte instructions): opcodes, also the byte after a
+  CB, DD, ED, FD prefix, come from the interrupt source (intread_cb for
+  z80_int, the vector again for z80_irq), operands are read from memory
+  at PC and PC is not incremented (CALL and RST push the PC of the
+  interrupted program); +2 T per opcode from the source (not verified for
+  the byte after a prefix). On the MZ-800 the vector DDh made the machine
+  hang, as the model predicts (the byte after the prefix is DDh again, so
+  the chain DD DD DD ... never ends; FD not measured). A DD/FD chain from the source is held in im0_seq: each
+  z80_step processes one prefix and nothing is accepted (not even NMI,
+  hypothesis). The instruction is decoded by a third variant of
+  z80_execute.inc (z80_execute_im0, internal). The call_cb and
+  cpu_ctrl_event (RST) hooks are not called for an IM 0 instruction.
+
+Performance: the benchmark cycle count is unchanged, see
+docs/benchmark_en.txt.
+
+Tests:
+  - New tests/test_im0.c (24): instruction from the vector, operands
+    from PC without incrementing it, byte after a prefix from the source,
+    DD/FD chain in im0_seq, timing, hooks, register cache in the batch.
+  - New tests/test_batch_boundary.c (20): post_step and interrupt
+    acceptance at every boundary of a batch, EI delay across batches.
+  - New tests/test_int_vector_source.c (13): explicit vector 00h, vector
+    read from the bus, int_vector after the acknowledge.
+  - New tests/test_ld_a_ir_int.c (9): P/V after LD A,I / LD A,R with an
+    accepted INT, NMI, later instruction, reset.
+  - tests/test_ei_delay.c: the test that the batch clears ei_delay at its
+    end is replaced by its opposite; RETN, RETI and ED 5D delay INT.
+  - tests/test_iff_change.c: reti_cb only for ED 4D, nested NMI keeps
+    IFF2, NMI after DI.
+  - tests/test_push_order.c: EX (SP),HL/IX/IY write order and T-states.
+  61 of the 82 new or changed tests fail on v0.3.10; the rest guard
+  behaviour v0.3.10 already had.
+
 v0.3.10 (2026-12-02)
 ---------------------
 Bugfix: bus access times during an interrupt acknowledge

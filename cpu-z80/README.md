@@ -1,4 +1,4 @@
-# cpu-z80 v0.3.10 - API Reference
+# cpu-z80 v0.3.11 - API Reference
 
 Accurate and fast multi-instance Zilog Z-80A processor emulator.
 
@@ -132,14 +132,14 @@ CPU state structure. Directly accessible registers:
 
 ### Emulation
 
-- **`int z80_step(z80_t *cpu)`** - Execute one instruction using the per-step core (registers in `cpu->`, no cache prologue/epilogue per call). Returns T-states. Use for cycle-accurate hosts.
-- **`int z80_execute(z80_t *cpu, int target_cycles)`** - Batch execute (register cache) until target T-states. Returns actual count (>= target). Both cores share one source (`cpu/z80_execute.inc`) and are bit-identical.
+- **`int z80_step(z80_t *cpu)`** - Execute one instruction using the per-step core (registers in `cpu->`, no cache prologue/epilogue per call). Returns T-states. Use for cycle-accurate hosts. With `im0_seq` set (unfinished IM 0 acknowledge) it processes the next prefix from the interrupt source instead.
+- **`int z80_execute(z80_t *cpu, int target_cycles)`** - Batch execute (register cache) until target T-states. Instruction boundaries behave as with repeated `z80_step()` (post_step per instruction, interrupt at the first possible boundary, EI delay survives the end of a batch). Returns actual count (usually >= target; less after HALT and with `im0_seq` set, when one IM 0 prefix is processed). Both cores share one source (`cpu/z80_execute.inc`) and are bit-identical.
 
 ### Interrupts
 
-- **`void z80_int(z80_t *cpu)`** - Trigger maskable interrupt. Vector read via `intread` callback.
-- **`void z80_irq(z80_t *cpu, u8 vector)`** - Trigger maskable interrupt with explicit vector. IM0: `vector & 0x38`, IM1: ignored, IM2: `(I << 8) | vector` (bit 0 is not masked).
-- **`void z80_nmi(z80_t *cpu)`** - Trigger NMI. Jump to 0x0066. 11T.
+- **`void z80_int(z80_t *cpu)`** - Trigger maskable interrupt. Vector read via `intread` callback at acceptance.
+- **`void z80_irq(z80_t *cpu, u8 vector)`** - Trigger maskable interrupt with explicit vector (used as is, 00h included). IM0: the vector is the opcode of an instruction the CPU executes (operands read from PC without incrementing it, the byte after a prefix comes from the source again; a DD/FD chain from the source leaves `im0_seq` set and is never finished on the MZ-800), IM1: ignored, IM2: `(I << 8) | vector` (bit 0 is not masked).
+- **`void z80_nmi(z80_t *cpu)`** - Trigger NMI. Jump to 0x0066, IFF1 = 0, IFF2 unchanged. 11T.
 
 ### Register access
 
@@ -202,7 +202,7 @@ Access: `cpu->af.l`
 
 ## Constants
 
-`CPU_Z80_VERSION` = `"v0.3.10"`
+`CPU_Z80_VERSION` = `"v0.3.11"`
 
 ## Integration
 
