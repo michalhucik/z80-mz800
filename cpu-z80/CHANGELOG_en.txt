@@ -2,6 +2,43 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.12 (2026-12-14)
+---------------------
+Bugfixes: IM 0 prefix chain, IM 0 opcode source on a new request, wait
+states in the INT acknowledge cycle
+
+New public z80_t members im0_vector and im0_prefix; otherwise no API
+change.
+
+DD/FD chain with two different prefixes in IM 0:
+  The second prefix from the interrupt source was "given back" (R,
+  time), but the source had already advanced and the prefix was lost:
+  DD FD 21 executed LD HL,nn. A prefix read from the source is carried
+  to the next step in im0_prefix and the last prefix applies:
+  DD FD 21 = LD IY,nn, 6 + 18 T, three source reads (model, not
+  measured).
+
+A new request does not change the IM 0 instruction in progress:
+  The opcode source for z80_irq was the shared int_vector; z80_irq from
+  intack_cb or between chain steps thus changed the instruction being
+  executed. The source is now im0_vector (vector of the accepted
+  request); a new request waits for the next acceptance. How a real CPU
+  behaves when another device answers in the middle of a chain is not
+  verified.
+
+Delay after EI, RETN and RETI:
+  An interrupt query without acceptance does not clear the delay
+  (ei_delay); it ends with the start of the next instruction. NMI
+  acceptance clears it.
+
+Wait states in intack_cb:
+  After the acknowledge cycle callbacks op_tstate was overwritten with 7,
+  so wait states added in intack_cb did not shift the stack writes
+  (IM 1 wrote at T10 and T13 instead of T12 and T15). The acceptance
+  length was correct.
+
+Tests: tests/test_im0.c, tests/test_intack_timing.c.
+
 v0.3.11 (2026-12-14)
 ---------------------
 Bugfixes: interrupt acknowledge, RETN/RETI, NMI, LD A,I/R, EX (SP), batch

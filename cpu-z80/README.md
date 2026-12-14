@@ -1,4 +1,4 @@
-# cpu-z80 v0.3.11 - API Reference
+# cpu-z80 v0.3.12 - API Reference
 
 Accurate and fast multi-instance Zilog Z-80A processor emulator.
 
@@ -138,7 +138,7 @@ CPU state structure. Directly accessible registers:
 ### Interrupts
 
 - **`void z80_int(z80_t *cpu)`** - Trigger maskable interrupt. Vector read via `intread` callback at acceptance.
-- **`void z80_irq(z80_t *cpu, u8 vector)`** - Trigger maskable interrupt with explicit vector (used as is, 00h included). IM0: the vector is the opcode of an instruction the CPU executes (operands read from PC without incrementing it, the byte after a prefix comes from the source again; a DD/FD chain from the source leaves `im0_seq` set and is never finished on the MZ-800), IM1: ignored, IM2: `(I << 8) | vector` (bit 0 is not masked).
+- **`void z80_irq(z80_t *cpu, u8 vector)`** - Trigger maskable interrupt with explicit vector (used as is, 00h included). IM0: the vector is the opcode of an instruction the CPU executes (operands read from PC without incrementing it, the byte after a prefix comes from the source again; a DD/FD chain from the source leaves `im0_seq` set and is never finished on the MZ-800; with different prefixes the last one applies; the opcodes of an accepted instruction come from `im0_vector`, a new request waits for the next acceptance), IM1: ignored, IM2: `(I << 8) | vector` (bit 0 is not masked).
 - **`void z80_nmi(z80_t *cpu)`** - Trigger NMI. Jump to 0x0066, IFF1 = 0, IFF2 unchanged. 11T.
 
 ### Register access
@@ -183,7 +183,7 @@ void z80_set_ram_fastpath(z80_t *cpu, u8 *const read_table[16],
 
 ### Utility
 
-- **`void z80_add_wait_states(z80_t *cpu, int wait)`** - Add extra T-states from callbacks.
+- **`void z80_add_wait_states(z80_t *cpu, int wait)`** - Add extra T-states from callbacks. Waits added in `intack_cb` (acknowledge cycle) lengthen the acknowledge and shift the following accesses of the acceptance (since v0.3.12).
 
 ## Flags
 
@@ -202,7 +202,7 @@ Access: `cpu->af.l`
 
 ## Constants
 
-`CPU_Z80_VERSION` = `"v0.3.11"`
+`CPU_Z80_VERSION` = `"v0.3.12"`
 
 ## Integration
 

@@ -2,6 +2,38 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.12 (2026-12-14)
+---------------------
+Bugfixy: řetěz prefixů v IM 0, zdroj opkódů IM 0 při nové žádosti, čekací
+takty v cyklu potvrzení INT
+
+Nové veřejné členy z80_t im0_vector a im0_prefix; jinak beze změny API.
+
+Řetěz DD/FD se dvěma různými prefixy v IM 0:
+  Druhý prefix ze zdroje přerušení se "vracel" (R, čas), ale zdroj už
+  postoupil a prefix se ztratil: DD FD 21 provedlo LD HL,nn. Prefix
+  přečtený ze zdroje nese do dalšího kroku im0_prefix a platí poslední
+  prefix: DD FD 21 = LD IY,nn, 6 + 18 T, tři čtení ze zdroje (model,
+  neměřeno).
+
+Nová žádost nemění rozpracovanou instrukci IM 0:
+  Zdrojem opkódů u z80_irq byl sdílený int_vector; z80_irq z intack_cb
+  nebo mezi kroky řetězu tak změnila instrukci, která se právě prováděla.
+  Zdroj je nově im0_vector (vektor přijaté žádosti), nová žádost čeká
+  na další přijetí. Jak se chová skutečný procesor, když se uprostřed
+  řetězu ozve jiné zařízení, neověřeno.
+
+Odklad po EI, RETN a RETI:
+  Dotaz na přerušení bez přijetí odklad (ei_delay) nemaže; zaniká až se
+  začátkem další instrukce. Přijetí NMI odklad maže.
+
+Čekací takty v intack_cb:
+  Po callbacku cyklu potvrzení se op_tstate přepsal na 7, takže čekací
+  takty přidané v intack_cb neposunuly zápisy na zásobník (IM 1 zapisovalo
+  v T10 a T13 místo T12 a T15). Délka přijetí byla správně.
+
+Testy: tests/test_im0.c, tests/test_intack_timing.c.
+
 v0.3.11 (2026-12-14)
 ---------------------
 Bugfixy: přijetí přerušení, RETN/RETI, NMI, LD A,I/R, EX (SP), hranice

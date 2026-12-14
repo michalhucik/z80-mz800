@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.11 - API dokumentace
+  cpu-z80 v0.3.12 - API dokumentace
   Přesný a rychlý multi-instance emulátor procesoru Zilog Z-80A
 ================================================================================
 
@@ -269,8 +269,13 @@ Soubory:
     nezvyšuje (CALL a RST uloží PC přerušeného programu). Délka = délka
     instrukce + 2 T za každý opkód ze zdroje. Řetěz DD/FD ze zdroje
     přijetí nedokončí: cpu->im0_seq zůstane nastavený, každý další
-    z80_step zpracuje jeden prefix a nic se nepřijme (ani NMI). Háčky
-    call_cb a cpu_ctrl_event (RST) se pro instrukci z IM 0 nevolají.
+    z80_step zpracuje jeden prefix a nic se nepřijme (ani NMI). Řetěz
+    s různými prefixy se řídí posledním (DD FD 21 = LD IY,nn, od v0.3.12;
+    prefix přečtený ze zdroje nese do dalšího kroku cpu->im0_prefix).
+    Zdrojem u z80_irq je cpu->im0_vector = vektor přijaté žádosti: nová
+    žádost (z80_irq z intack callbacku nebo mezi kroky řetězu) změní jen
+    int_vector a čeká na další přijetí (od v0.3.12). Háčky call_cb
+    a cpu_ctrl_event (RST) se pro instrukci z IM 0 nevolají.
 
   void z80_nmi(z80_t *cpu);
     Vyvolání NMI (skok na 0x0066, IFF1 = 0, IFF2 beze změny). 11T.
@@ -322,7 +327,9 @@ Soubory:
 ------------------
 
   void z80_add_wait_states(z80_t *cpu, int wait);
-    Přidání extra T-stavů z callbacku (např. contended memory).
+    Přidání extra T-stavů z callbacku (např. contended memory). Čekací
+    takty přidané v intack callbacku (cyklus potvrzení) prodlouží
+    potvrzení a posunou další přístupy přijetí (od v0.3.12).
 
 4.7 Volitelný RAM fast-path (build-time, opt-in)
 ------------------------------------------------
@@ -367,7 +374,7 @@ Soubory:
 6. KONSTANTY
 ================================================================================
 
-  CPU_Z80_VERSION   "v0.3.11"
+  CPU_Z80_VERSION   "v0.3.12"
 
 
 7. INTEGRACE DO PROJEKTU

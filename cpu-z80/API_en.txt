@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.11 - API Reference
+  cpu-z80 v0.3.12 - API Reference
   Accurate and fast multi-instance Zilog Z-80A processor emulator
 ================================================================================
 
@@ -273,7 +273,13 @@ Files:
     Length = instruction length + 2 T per opcode from the source. A
     DD/FD chain from the source leaves the acknowledge unfinished:
     cpu->im0_seq stays set, each further z80_step processes one prefix
-    and nothing is accepted (not even NMI). The call_cb and
+    and nothing is accepted (not even NMI). A chain with different
+    prefixes follows the last one (DD FD 21 = LD IY,nn, since v0.3.12; a
+    prefix read from the source is carried to the next step in
+    cpu->im0_prefix). The source for z80_irq is cpu->im0_vector = the
+    vector of the accepted request: a new request (z80_irq from the
+    intack callback or between chain steps) changes only int_vector and
+    waits for the next acceptance (since v0.3.12). The call_cb and
     cpu_ctrl_event (RST) hooks are not called for an IM 0 instruction.
 
   void z80_nmi(z80_t *cpu);
@@ -328,7 +334,10 @@ Files:
 ---------------------
 
   void z80_add_wait_states(z80_t *cpu, int wait);
-    Add extra T-states from callbacks (e.g. contended memory).
+    Add extra T-states from callbacks (e.g. contended memory). Waits
+    added in the intack callback (acknowledge cycle) lengthen the
+    acknowledge and shift the following accesses of the acceptance
+    (since v0.3.12).
 
 4.7 Optional RAM fast-path (build-time, opt-in)
 -----------------------------------------------
@@ -373,7 +382,7 @@ Files:
 6. CONSTANTS
 ================================================================================
 
-  CPU_Z80_VERSION   "v0.3.11"
+  CPU_Z80_VERSION   "v0.3.12"
 
 
 7. PROJECT INTEGRATION

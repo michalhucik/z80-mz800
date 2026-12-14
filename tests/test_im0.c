@@ -367,28 +367,110 @@ static void test_im0_dd_chain_hangs(void) {
     TEST_END();
 }
 
-/** @brief Řetěz DD ze zdroje skončí instrukcí: DD DD 21 nn = LD IX,nn s nn z 2000h (3434h). */
+/**
+ * @brief Řetěz DD ze zdroje skončí instrukcí: DD DD 21 nn = LD IX,nn s nn
+ *        z 2000h (3434h). Druhý DD, na kterém přijetí skončilo, se znovu
+ *        nečte: každý spotřebovaný opkód je jedno čtení ze zdroje.
+ */
 static void test_im0_dd_chain_then_instruction(void) {
-    /* Volání: vektor DD, DD (vrácený zdroji), DD (znovu), 21. */
-    static const u8 s[] = { 0xDD, 0xDD, 0xDD, 0x21 };
+    /* Volání: vektor DD, DD (prefix pro další krok), 21. */
+    static const u8 s[] = { 0xDD, 0xDD, 0x21 };
     TEST_BEGIN("IM 0: DD chain ends with an instruction");
     im0_setup();
-    im0_set_seq(s, 4);
+    im0_set_seq(s, 3);
     ASSERT_EQ(im0_accept_bus(), 6);
     ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_BUS);
+    ASSERT_EQ(cpu->im0_prefix, 0xDD);
+    ASSERT_EQ(im0_intread_calls, 2);
     im0_rd_n = 0;
     ASSERT_EQ(step(), 18);        /* 14 + 4 T */
     ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_NONE);
+    ASSERT_EQ(cpu->im0_prefix, 0);
     ASSERT_EQ(cpu->ix.w, 0x3434);
     ASSERT_EQ(cpu->pc, 0x2000);
     ASSERT_EQ(cpu->r, 0x13);
-    ASSERT_EQ(im0_intread_calls, 4);
+    ASSERT_EQ(im0_intread_calls, 3);
     im0_assert_no_m1_reads();
     /* Další krok je zase instrukce z paměti (34h = INC (HL)). */
     im0_rd_n = 0;
     (void)step();
     ASSERT_EQ(cpu->pc, 0x2001);
     ASSERT_EQ(im0_rd_m1[0], 1);
+    TEST_END();
+}
+
+/**
+ * @brief Smíšený řetěz DD FD 21 ze zdroje: platí poslední prefix,
+ *        LD IY,nn (3434h), HL i IX beze změny; 6 + 18 = 24 T, tři čtení
+ *        ze zdroje, R + 3 (model, neměřeno).
+ */
+static void test_im0_dd_fd_chain_last_prefix(void) {
+    static const u8 s[] = { 0xDD, 0xFD, 0x21 };
+    TEST_BEGIN("IM 0: DD FD 21 from the source is LD IY,nn");
+    im0_setup();
+    im0_set_seq(s, 3);
+    cpu->hl.w = 0x1111;
+    cpu->ix.w = 0x0000;
+    cpu->iy.w = 0x2222;
+    ASSERT_EQ(im0_accept_bus(), 6);
+    ASSERT_EQ(cpu->im0_prefix, 0xFD);
+    ASSERT_EQ(step(), 18);
+    ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_NONE);
+    ASSERT_EQ(cpu->iy.w, 0x3434);
+    ASSERT_EQ(cpu->hl.w, 0x1111);
+    ASSERT_EQ(cpu->ix.w, 0x0000);
+    ASSERT_EQ(cpu->r, 0x13);
+    ASSERT_EQ(im0_intread_calls, 3);
+    TEST_END();
+}
+
+/** Vektor, který zadá im0_intack_irq při potvrzení (-1 = nic). */
+static int im0_irq_in_intack;
+
+/** @brief intack_cb: zadá novou explicitní žádost im0_irq_in_intack. */
+static void im0_intack_irq(z80_t *c, void *u) {
+    (void)u;
+    if (im0_irq_in_intack >= 0) z80_irq(c, (u8)im0_irq_in_intack);
+    im0_irq_in_intack = -1;
+}
+
+/**
+ * @brief Nová žádost z intack_cb nezmění zdroj přijímané instrukce:
+ *        vektor CB provede CB CB = SET 1,E; žádost FFh čeká na příští přijetí.
+ */
+static void test_im0_irq_in_intack_waits(void) {
+    TEST_BEGIN("IM 0: new IRQ from intack_cb does not change the instruction");
+    im0_setup();
+    z80_set_intack(cpu, im0_intack_irq, NULL);
+    im0_irq_in_intack = 0xFF;
+    cpu->de.l = 0x00;
+    cpu->af.h = 0x00;
+    ASSERT_EQ(im0_accept_vec(0xCB), 12);
+    ASSERT_EQ(cpu->de.l, 0x02);
+    ASSERT_EQ(cpu->af.h, 0x00);
+    ASSERT_TRUE(cpu->int_pending);
+    ASSERT_TRUE(cpu->int_vector_valid);
+    ASSERT_EQ(cpu->int_vector, 0xFF);
+    TEST_END();
+}
+
+/**
+ * @brief Nová žádost mezi kroky řetězu DD (explicitní vektor) řetěz
+ *        nezmění: další krok je zase DD (6 T), PC a SP beze změny.
+ */
+static void test_im0_irq_between_chain_steps(void) {
+    TEST_BEGIN("IM 0: new IRQ between chain steps keeps the DD chain");
+    im0_setup();
+    ASSERT_EQ(im0_accept_vec(0xDD), 6);
+    ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_VECTOR);
+    z80_irq(cpu, 0xFF);
+    ASSERT_EQ(step(), 6);
+    ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_VECTOR);
+    ASSERT_EQ(cpu->im0_vector, 0xDD);
+    ASSERT_EQ(cpu->pc, 0x2000);
+    ASSERT_EQ(cpu->sp, 0xF000);
+    ASSERT_TRUE(cpu->int_pending);
+    ASSERT_EQ(cpu->int_vector, 0xFF);
     TEST_END();
 }
 
@@ -583,6 +665,9 @@ void test_im0_all(void) {
     test_im0_dd_displacement_from_pc();
     test_im0_dd_chain_hangs();
     test_im0_dd_chain_then_instruction();
+    test_im0_dd_fd_chain_last_prefix();
+    test_im0_irq_in_intack_waits();
+    test_im0_irq_between_chain_steps();
     test_im0_dd_chain_batch();
     test_batch_keeps_register_cache();
     test_im0_dd_chain_no_post_step();

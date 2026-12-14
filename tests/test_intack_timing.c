@@ -22,7 +22,9 @@
  * Callback vidí v cpu->op_tstate konec svého přístupu (jako u instrukcí,
  * test_mcycle_timing.c). Zaznamenávají se jen zápisy a čtení mimo výběr
  * opkódu (M1); step() po přijetí provede i první instrukci obsluhy (NOP).
- * Čekací takty přidané v callbacku zápisu posunou další přístupy.
+ * Čekací takty přidané v callbacku zápisu posunou další přístupy, čekací
+ * takty přidané v intack_cb (cyklus potvrzení) posunou všechny přístupy
+ * přijetí.
  */
 
 #include "test_framework.h"
@@ -78,6 +80,16 @@ static void ia_setup(void) {
     test_ram[0x1000] = 0x00;
 }
 
+
+/** Čekací takty, které přidá intack_cb (0 = žádné). */
+static int ia_wait_in_intack;
+
+/** @brief intack_cb: přidá ia_wait_in_intack čekacích taktů (jednou). */
+static void ia_intack(z80_t *c, void *user_data) {
+    (void)user_data;
+    if (ia_wait_in_intack) z80_add_wait_states(c, ia_wait_in_intack);
+    ia_wait_in_intack = 0;
+}
 
 /** @brief Ověří zaznamenané přístupy (druh a op_tstate). */
 static void ia_check(const char *kinds, const int *tst, int n) {
@@ -165,6 +177,39 @@ static void test_ia_im2_wait(void) {
     TEST_END();
 }
 
+/**
+ * @brief Čekací takty z intack_cb prodlouží cyklus potvrzení: IM 1 zápisy
+ *        v T12 a T15, přijetí 15 T (+4 T NOP obsluhy).
+ */
+static void test_ia_intack_wait_im1(void) {
+    static const int tst[] = { 12, 15 };
+    TEST_BEGIN("IM 1 wait in intack_cb shifts writes to T12 and T15");
+    ia_setup();
+    z80_set_intack(cpu, ia_intack, NULL);
+    ia_wait_in_intack = 2;
+    cpu->iff1 = cpu->iff2 = 1;
+    cpu->im = 1;
+    z80_irq(cpu, 0xFF);
+    ASSERT_EQ(step(), 15 + 4);
+    ia_check("WW", tst, 2);
+    TEST_END();
+}
+
+/** @brief Totéž v IM 0 s RST 38h: zápisy v T12 a T15. */
+static void test_ia_intack_wait_im0(void) {
+    static const int tst[] = { 12, 15 };
+    TEST_BEGIN("IM 0 wait in intack_cb shifts RST writes to T12 and T15");
+    ia_setup();
+    z80_set_intack(cpu, ia_intack, NULL);
+    ia_wait_in_intack = 2;
+    cpu->iff1 = cpu->iff2 = 1;
+    cpu->im = 0;
+    z80_irq(cpu, 0xFF);
+    ASSERT_EQ(step(), 15 + 4);
+    ia_check("WW", tst, 2);
+    TEST_END();
+}
+
 /* ========== Hlavní runner ========== */
 
 /**
@@ -176,4 +221,6 @@ void test_intack_timing_all(void) {
     test_ia_im0();
     test_ia_im2();
     test_ia_im2_wait();
+    test_ia_intack_wait_im1();
+    test_ia_intack_wait_im0();
 }
