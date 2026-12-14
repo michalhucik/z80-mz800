@@ -352,10 +352,13 @@ Files:
     fields are valid until the next acceptance.
 
   Acceptance callbacks (HALT_EXIT, intack, iff_change, intread) see
-    cpu->op_tstate = 0 = start of the acceptance (since v0.3.13); they used
-    to see the value of the last instruction. For a prefix chain from the
-    IM 0 source the byte after a prefix is read in the step that ended the
-    prefix, but its time is counted in the next step.
+    cpu->op_tstate = 0 = start of the acceptance (since v0.3.13); they
+    used to see the value of the last instruction. Wait states added by a
+    callback (z80_add_wait_states) are added to op_tstate: later callbacks
+    see them and the bus accesses of the acceptance move by them. For a
+    prefix chain from the IM 0 source the byte after a prefix is read in
+    the step that ended the prefix, but its time is counted in the next
+    step.
 
 4.6 Utility functions
 ---------------------

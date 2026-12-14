@@ -688,9 +688,12 @@ void z80_int(z80_t *cpu);
  * (vektor nesla žádost z80_irq) a cpu->int_ack_im0_call (instrukce z IM 0
  * uložila návratovou adresu). Platí do dalšího přijetí INT a nezávisí na
  * žádosti, kterou mezitím zadá callback (ta čeká v int_pending /
- * int_vector). Callbacky přijetí INT (cpu_ctrl_event HALT_EXIT, intack_cb,
- * iff_change_cb, intread_cb) vidí cpu->op_tstate = 0, začátek cyklu
- * potvrzení (čekací takty, které samy přidají, se v op_tstate neprojeví).
+ * int_vector).
+ * Callbacky přijetí INT (cpu_ctrl_event HALT_EXIT, intack_cb, iff_change_cb,
+ * intread_cb) začínají s cpu->op_tstate = 0, začátek cyklu potvrzení. Čekací
+ * takty, které callback přidá (z80_add_wait_states()), se do op_tstate
+ * přičtou: další callbacky je vidí a přístupy přijetí na sběrnici (zásobník,
+ * tabulka IM 2) se o ně posunou.
  * U řetězu prefixů ze zdroje v IM 0 proběhne čtení bajtu za prefixem ještě
  * v kroku, který prefix ukončil (vedlejší účinky intread_cb patří tomuto
  * kroku), jeho čas se ale počítá až dalšímu kroku.

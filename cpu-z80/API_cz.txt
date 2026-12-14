@@ -343,9 +343,11 @@ Soubory:
 
   Callbacky přijetí (HALT_EXIT, intack, iff_change, intread) vidí
     cpu->op_tstate = 0 = začátek přijetí (od v0.3.13); dřív viděly hodnotu
-    z poslední instrukce. U řetězu prefixů ze zdroje IM 0 se bajt za
-    prefixem čte v kroku, který prefix ukončil, jeho čas se ale počítá
-    v dalším kroku.
+    z poslední instrukce. Čekací takty přidané callbackem
+    (z80_add_wait_states) se do op_tstate přičtou: další callbacky je vidí
+    a přístupy přijetí na sběrnici se o ně posunou. U řetězu prefixů ze
+    zdroje IM 0 se bajt za prefixem čte v kroku, který prefix ukončil,
+    jeho čas se ale počítá v dalším kroku.
 
 4.6 Pomocné funkce
 ------------------
