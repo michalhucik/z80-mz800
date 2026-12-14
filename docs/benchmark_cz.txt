@@ -7,7 +7,7 @@
               pamet, CB prefix, DD prefix, PUSH/POP, podmineny skok)
   Cykly:      2 214 609 436 T-stavu (identicky u vsech emulatoru
               I u vsech rezimu provadeni cpu-z80)
-  Testy:      519/519 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
+  Testy:      600/600 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
   ZEXALL:     67/67 PASS (pres batch i per-step jadro)
 
 ==============================================================================
@@ -224,3 +224,12 @@
            na zásobník, čtení tabulky IM 2); čekací takty během přijetí se
            počítají k přijetí. Počet cyklů i ZEXALL nezměněny. Výkon
            nepřeměřen.
+
+  v0.3.11  Bugfixy přerušení (IM 0 provede instrukci z vektoru, RETN/RETI,
+           NMI a IFF2, LD A,I/R, vektor 00h), pořadí zápisů EX (SP), hranice
+           instrukcí v dávce. Počet cyklů i ZEXALL nezměněny (ZEXALL
+           3 785 306 090 T přes obě jádra). Výkon proti v0.3.10, -O2, medián
+           8 střídavých běhů (rozptyl mezi běhy až 25 %): per-step +7 %
+           (675 -> 721 MHz; dřívější měření téhož jádra -8 %, tedy v šumu),
+           per-step + fastpath +1 % (595 -> 599), batch -4 % (2613 -> 2512),
+           dispatch jádro -6 % (989 -> 928).

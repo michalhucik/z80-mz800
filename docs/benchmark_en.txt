@@ -8,7 +8,7 @@
               PUSH/POP, conditional jump)
   Cycles:     2,214,609,436 T-states (identical across all emulators
               AND all cpu-z80 execution modes)
-  Tests:      519/519 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
+  Tests:      600/600 + 3/3 fast-path PASS (cpu-z80) + 26/26 PASS (dasm-z80)
   ZEXALL:     67/67 PASS (through both the batch and the per-step core)
 
 ==============================================================================
@@ -237,3 +237,13 @@
            writes, IM 2 table reads); wait states added during the
            acknowledge count to it. Cycle count and ZEXALL unchanged.
            Performance not re-measured.
+
+  v0.3.11  Bugfix: interrupts (IM 0 executes the instruction from the
+           vector, RETN/RETI, NMI and IFF2, LD A,I/R, vector 00h), EX (SP)
+           write order, instruction boundaries in the batch. Cycle count and
+           ZEXALL unchanged (ZEXALL 3,785,306,090 T through both cores).
+           Performance against v0.3.10, -O2, median of 8 alternating runs
+           (run-to-run spread up to 25 %): per-step +7 % (675 -> 721 MHz; an
+           earlier measurement of the same core gave -8 %, so within noise),
+           per-step + fastpath +1 % (595 -> 599), batch -4 % (2613 -> 2512),
+           dispatch core -6 % (989 -> 928).
