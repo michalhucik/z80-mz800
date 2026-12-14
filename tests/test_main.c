@@ -42,6 +42,8 @@ extern void test_ld_a_ir_int_all(void);
 extern void test_batch_boundary_all(void);
 extern void test_int_vector_source_all(void);
 extern void test_im0_all(void);
+extern void test_int_ack_all(void);
+extern void test_prefix_chain_all(void);
 
 /**
  * @brief Hlavni vstupni bod testovaci sady.
@@ -83,6 +85,8 @@ int main(void) {
     RUN_SUITE(test_batch_boundary_all);
     RUN_SUITE(test_int_vector_source_all);
     RUN_SUITE(test_im0_all);
+    RUN_SUITE(test_int_ack_all);
+    RUN_SUITE(test_prefix_chain_all);
 
     TEST_SUMMARY();
 }

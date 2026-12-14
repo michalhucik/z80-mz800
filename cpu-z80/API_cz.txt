@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.12 - API dokumentace
+  cpu-z80 v0.3.13 - API dokumentace
   Přesný a rychlý multi-instance emulátor procesoru Zilog Z-80A
 ================================================================================
 
@@ -231,12 +231,18 @@ Soubory:
     registrové cache per volání). Pro cycle-accurate hosty synchronizující
     periferie po jedné instrukci. Při cpu->im0_seq (nedokončené přijetí
     v IM 0, viz 4.3) zpracuje místo instrukce další prefix ze zdroje
-    přerušení.
+    přerušení. Při Z80_IM0_SEQ_MEM pokračuje řetězem prefixů z paměti
+    delším než 64 (od v0.3.13): jeden krok zpracuje nejvýš 65 prefixů, pak
+    se vrátí s im0_seq = MEM a posledním prefixem v cpu->im0_prefix, bez
+    post_step a bez přijetí přerušení; další krok řetěz dokončí. Řetěz
+    s instrukcí je tak i přes hranici kroku jedna instrukce (M1 každého
+    bajtu jednou, INT ani NMI uvnitř).
 
   int z80_execute(z80_t *cpu, int target_cycles);
     Provádí instrukce dokud nedosáhne target_cycles T-stavů; vrátí skutečný
     počet (obvykle >= target_cycles; méně po HALT a při cpu->im0_seq, kdy
-    volání zpracuje jeden prefix ze zdroje IM 0). Hranice instrukcí jako
+    volání zpracuje jeden prefix ze zdroje IM 0 nebo dokončí řetěz prefixů
+    z paměti). Hranice instrukcí jako
     u opakovaného z80_step() (od v0.3.11): post_step po každé instrukci,
     přijetí přerušení na první možné hranici (i žádost z callbacku během
     dávky), odklad po EI a RETN/RETI právě jedna instrukce i přes konec
@@ -323,6 +329,24 @@ Soubory:
   callbacky mají v benchmarku zanedbatelný dopad. Callbacky přežijí
   z80_reset(); při resetu navíc iff_change_cb fire s reason RESET.
 
+  Výsledek přijetí INT (od v0.3.13): po přijetí nesou cpu->int_ack_vector
+    vektor skutečně použitý (00h, když se nečetl), cpu->int_ack_im režim
+    IM při vstupu do přijetí (instrukce z IM 0 ho smí změnit),
+    cpu->int_ack_explicit příznak, že vektor nesla žádost z80_irq (intread
+    se nevolal), a cpu->int_ack_im0_call příznak, že instrukce dodaná v IM 0
+    uložila návratovou adresu (RST, CALL; u řetězu prefixů ze zdroje se
+    nastaví v kroku, který instrukci dokončí). Pole nezávisí na nové žádosti
+    z intack callbacku: ta změní jen int_vector a int_vector_valid a čeká na
+    další přijetí (dřív z80_int z callbacku převzalo starý vektor). int_vector
+    po přijetí rovná se použitému vektoru, pokud nečeká nová žádost. Pole
+    platí jen do dalšího přijetí.
+
+  Callbacky přijetí (HALT_EXIT, intack, iff_change, intread) vidí
+    cpu->op_tstate = 0 = začátek přijetí (od v0.3.13); dřív viděly hodnotu
+    z poslední instrukce. U řetězu prefixů ze zdroje IM 0 se bajt za
+    prefixem čte v kroku, který prefix ukončil, jeho čas se ale počítá
+    v dalším kroku.
+
 4.6 Pomocné funkce
 ------------------
 
@@ -374,7 +398,7 @@ Soubory:
 6. KONSTANTY
 ================================================================================
 
-  CPU_Z80_VERSION   "v0.3.12"
+  CPU_Z80_VERSION   "v0.3.13"
 
 
 7. INTEGRACE DO PROJEKTU

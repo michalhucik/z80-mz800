@@ -646,6 +646,114 @@ static void test_im0_im1_unchanged(void) {
     TEST_END();
 }
 
+/* ========== Výsledek přijetí (int_ack_*) ========== */
+
+/**
+ * @brief Přijetí ze sběrnice s frontou b, vrátí int_ack_im0_call.
+ *
+ * Kontroluje i int_ack_vector (první bajt), int_ack_im (0) a
+ * int_ack_explicit (false); přijetí musí skončit v prvním kroku.
+ */
+static int im0_ack_call_for(const u8 *b, int n) {
+    im0_set_seq(b, n);
+    ASSERT_TRUE(im0_accept_bus() > 0);
+    ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_NONE);
+    ASSERT_EQ(cpu->int_ack_vector, b[0]);
+    ASSERT_EQ(cpu->int_ack_im, 0);
+    ASSERT_FALSE(cpu->int_ack_explicit);
+    return cpu->int_ack_im0_call;
+}
+
+/** @brief int_ack_im0_call: RST a CALL i za ignorovaným prefixem. */
+static void test_im0_ack_call_rst_call_after_prefix(void) {
+    static const u8 rst[] = { 0xC7 }, call[] = { 0xCD };
+    static const u8 dd_rst[] = { 0xDD, 0xC7 }, fd_call[] = { 0xFD, 0xCD };
+    TEST_BEGIN("IM 0: int_ack_im0_call for RST and CALL, also after a prefix");
+    im0_setup();
+    ASSERT_TRUE(im0_ack_call_for(rst, 1));
+    im0_setup();
+    ASSERT_TRUE(im0_ack_call_for(call, 1));
+    ASSERT_EQ(cpu->pc, 0x3434);
+    im0_setup();
+    ASSERT_TRUE(im0_ack_call_for(dd_rst, 2));
+    ASSERT_EQ(cpu->pc, 0x0000);
+    ASSERT_EQ(test_ram[0xEFFF], 0x20);
+    im0_setup();
+    ASSERT_TRUE(im0_ack_call_for(fd_call, 2));
+    ASSERT_EQ(cpu->pc, 0x3434);
+    TEST_END();
+}
+
+/** @brief int_ack_im0_call u CALL cc: jen provedené volání. */
+static void test_im0_ack_call_conditional(void) {
+    static const u8 dd_callnz[] = { 0xDD, 0xC4 }, callnz[] = { 0xC4 };
+    TEST_BEGIN("IM 0: int_ack_im0_call only for an executed CALL cc");
+    im0_setup();
+    cpu->af.l = 0x00;               /* Z = 0: CALL NZ se provede */
+    ASSERT_TRUE(im0_ack_call_for(dd_callnz, 2));
+    ASSERT_EQ(cpu->sp, 0xEFFE);
+    im0_setup();
+    cpu->af.l = 0x40;               /* Z = 1: neprovede se, nic se neuloží */
+    ASSERT_FALSE(im0_ack_call_for(callnz, 1));
+    ASSERT_EQ(cpu->sp, 0xF000);
+    TEST_END();
+}
+
+/** @brief int_ack_im0_call: PUSH s hodnotou PC a NOP nejsou volání. */
+static void test_im0_ack_call_push_nop(void) {
+    static const u8 push[] = { 0xDD, 0xC5 }, nop[] = { 0x00 };
+    TEST_BEGIN("IM 0: PUSH of the PC value and NOP are not calls");
+    im0_setup();
+    cpu->bc.w = 0x2000;
+    ASSERT_FALSE(im0_ack_call_for(push, 2));
+    ASSERT_EQ(cpu->sp, 0xEFFE);
+    im0_setup();
+    ASSERT_FALSE(im0_ack_call_for(nop, 1));
+    TEST_END();
+}
+
+/** @brief ED 56 / ED 5E z IM 0: int_ack_im zůstane 0, IM se změní. */
+static void test_im0_ack_im_at_entry(void) {
+    static const u8 im1[] = { 0xED, 0x56 }, im2[] = { 0xED, 0x5E };
+    TEST_BEGIN("IM 0: int_ack_im is the IM on entry (ED 56, ED 5E)");
+    im0_setup();
+    ASSERT_FALSE(im0_ack_call_for(im1, 2));
+    ASSERT_EQ(cpu->im, 1);
+    im0_setup();
+    ASSERT_FALSE(im0_ack_call_for(im2, 2));
+    ASSERT_EQ(cpu->im, 2);
+    ASSERT_EQ(cpu->sp, 0xF000);
+    TEST_END();
+}
+
+/** @brief Řetěz DD FD CD přes dva kroky: příznak nastaví až krok s CALL. */
+static void test_im0_ack_call_chain_on_completion(void) {
+    static const u8 b[] = { 0xDD, 0xFD, 0xCD };
+    TEST_BEGIN("IM 0: chain DD FD CD sets int_ack_im0_call on completion");
+    im0_setup();
+    im0_set_seq(b, 3);
+    ASSERT_EQ(im0_accept_bus(), 6);
+    ASSERT_FALSE(cpu->int_ack_im0_call);
+    ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_BUS);
+    step();
+    ASSERT_EQ(cpu->im0_seq, Z80_IM0_SEQ_NONE);
+    ASSERT_TRUE(cpu->int_ack_im0_call);
+    ASSERT_EQ(cpu->pc, 0x3434);
+    TEST_END();
+}
+
+/** @brief Explicitní vektor: int_ack_vector a int_ack_explicit. */
+static void test_im0_ack_explicit_vector(void) {
+    TEST_BEGIN("IM 0: explicit vector sets int_ack_explicit");
+    im0_setup();
+    ASSERT_EQ(im0_accept_vec(0xEF), 13);
+    ASSERT_EQ(cpu->int_ack_vector, 0xEF);
+    ASSERT_TRUE(cpu->int_ack_explicit);
+    ASSERT_TRUE(cpu->int_ack_im0_call);
+    ASSERT_EQ(im0_intread_calls, 0);
+    TEST_END();
+}
+
 /* ========== Hlavní runner ========== */
 
 /**
@@ -679,4 +787,10 @@ void test_im0_all(void) {
     test_im0_ldir_repeat_moves_pc_back();
     test_im0_two_instances();
     test_im0_im1_unchanged();
+    test_im0_ack_call_rst_call_after_prefix();
+    test_im0_ack_call_conditional();
+    test_im0_ack_call_push_nop();
+    test_im0_ack_im_at_entry();
+    test_im0_ack_call_chain_on_completion();
+    test_im0_ack_explicit_vector();
 }

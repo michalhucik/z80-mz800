@@ -36,7 +36,9 @@ TEST_SRCS = test_main.c \
             test_ld_a_ir_int.c \
             test_batch_boundary.c \
             test_int_vector_source.c \
-            test_im0.c
+            test_im0.c \
+            test_int_ack.c \
+            test_prefix_chain.c
 
 # Emulator zdrojovy soubor
 Z80_SRC = $(CPU_Z80_DIR)/cpu/z80.c

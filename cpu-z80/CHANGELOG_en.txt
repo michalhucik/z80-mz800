@@ -2,6 +2,41 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.13 (2026-12-14)
+---------------------
+Bugfixes: new request from the acknowledge callback, time in acceptance
+callbacks, chain of more than 64 DD/FD prefixes from memory
+
+New public z80_t members int_ack_vector, int_ack_im, int_ack_explicit,
+int_ack_im0_call and the value Z80_IM0_SEQ_MEM; otherwise no API change.
+
+New request from intack_cb:
+  z80_int or z80_irq raised in the intack callback overwrote int_vector
+  and int_vector_valid of the acceptance in progress: z80_int after
+  z80_irq took vector 00h instead of the bus vector (without intread_cb
+  the old vector), z80_irq skipped the intread read. The acceptance keeps
+  its vector locally, the new int_ack_* members carry the result; the new
+  request waits for the next acceptance.
+
+Time in acceptance callbacks:
+  HALT_EXIT, intack, iff_change and intread saw op_tstate of the last
+  instruction (e.g. 10 after LD BC,nn). Now 0 = start of the acceptance.
+
+Chain of more than 64 DD/FD prefixes from memory:
+  After the step cap the last prefix was "given back" (rPC--) and read
+  again; an interrupt was accepted between the steps (return into the
+  middle of the chain, the instruction after it ran without the prefix),
+  post_step ran once more and the M1 wait states of the returned byte
+  were counted twice. The continuation keeps im0_seq = Z80_IM0_SEQ_MEM
+  and the last prefix in im0_prefix; the chain with its instruction is
+  one instruction across the step boundary (a real CPU does not accept an
+  interrupt inside a prefix chain). The continuation runs in a new, fourth
+  core build z80_execute_memcont; the per-step and batch entry is
+  unchanged and the int_ack_* members sit after the hot z80_t members
+  (otherwise z80_step was 8 to 10 % slower, see docs/benchmark_en.txt).
+
+Tests: tests/test_int_ack.c, tests/test_prefix_chain.c, tests/test_im0.c.
+
 v0.3.12 (2026-12-14)
 ---------------------
 Bugfixes: IM 0 prefix chain, IM 0 opcode source on a new request, wait

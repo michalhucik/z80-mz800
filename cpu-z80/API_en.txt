@@ -1,5 +1,5 @@
 ================================================================================
-  cpu-z80 v0.3.12 - API Reference
+  cpu-z80 v0.3.13 - API Reference
   Accurate and fast multi-instance Zilog Z-80A processor emulator
 ================================================================================
 
@@ -232,12 +232,19 @@ Files:
     prologue/epilogue per call). Use this for cycle-accurate hosts that
     synchronise peripherals per instruction. With cpu->im0_seq set
     (unfinished IM 0 acknowledge, see 4.3) it processes the next prefix
-    from the interrupt source instead.
+    from the interrupt source instead. With Z80_IM0_SEQ_MEM it continues a
+    chain of more than 64 prefixes from memory (since v0.3.13): one step
+    processes at most 65 prefixes, then returns with im0_seq = MEM and the
+    last prefix in cpu->im0_prefix, without post_step and without accepting
+    an interrupt; the next step finishes the chain. The chain with its
+    instruction stays one instruction across the step boundary (M1 of every
+    byte once, no INT or NMI inside).
 
   int z80_execute(z80_t *cpu, int target_cycles);
     Execute instructions until target_cycles T-states are reached; return
     the actual count (usually >= target_cycles; less after HALT and with
-    cpu->im0_seq set, when the call processes one IM 0 prefix).
+    cpu->im0_seq set, when the call processes one IM 0 prefix or finishes
+    a prefix chain from memory).
     Instruction boundaries behave as with repeated z80_step() (since
     v0.3.11): post_step after every instruction, interrupt accepted at the
     first possible boundary (also a request raised from a callback inside
@@ -329,6 +336,26 @@ Files:
   negligible cost in benchmarks. Callbacks survive z80_reset(); on
   reset, iff_change_cb additionally fires with reason RESET so the
   consumer can observe the reset as a distinct IFF source.
+
+  Result of an INT acceptance (since v0.3.13): after acceptance
+    cpu->int_ack_vector holds the vector actually used (00h when none was
+    read), cpu->int_ack_im the IM mode on entry to the acceptance (an IM 0
+    instruction may change it), cpu->int_ack_explicit tells that the
+    request (z80_irq) carried the vector (intread not called), and
+    cpu->int_ack_im0_call that the instruction supplied in IM 0 stored a
+    return address (RST, CALL; for a prefix chain from the source it is set
+    in the step that completes the instruction). The fields do not depend on
+    a new request raised from the intack callback: that one changes only
+    int_vector and int_vector_valid and waits for the next acceptance (a
+    z80_int from the callback used to take the old vector). After acceptance
+    int_vector equals the vector used unless a new request is pending. The
+    fields are valid until the next acceptance.
+
+  Acceptance callbacks (HALT_EXIT, intack, iff_change, intread) see
+    cpu->op_tstate = 0 = start of the acceptance (since v0.3.13); they used
+    to see the value of the last instruction. For a prefix chain from the
+    IM 0 source the byte after a prefix is read in the step that ended the
+    prefix, but its time is counted in the next step.
 
 4.6 Utility functions
 ---------------------

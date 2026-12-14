@@ -2,6 +2,40 @@
   cpu-z80 - Changelog
 ================================================================================
 
+v0.3.13 (2026-12-14)
+---------------------
+Bugfixy: nová žádost z callbacku přijetí, čas v callbacích přijetí,
+řetěz víc než 64 prefixů DD/FD z paměti
+
+Nové veřejné členy z80_t int_ack_vector, int_ack_im, int_ack_explicit,
+int_ack_im0_call a hodnota Z80_IM0_SEQ_MEM; jinak beze změny API.
+
+Nová žádost z intack callbacku:
+  z80_int nebo z80_irq zadané v intack callbacku přepsalo int_vector
+  a int_vector_valid rozpracovaného přijetí: z80_int po z80_irq vzalo
+  vektor 00h místo vektoru ze sběrnice (bez intread_cb starý vektor),
+  z80_irq vyřadilo čtení intread. Vektor přijetí se drží lokálně,
+  výsledek přijetí nesou nová pole int_ack_*; nová žádost čeká na další
+  přijetí.
+
+Čas v callbacích přijetí:
+  HALT_EXIT, intack, iff_change a intread viděly op_tstate poslední
+  instrukce (např. 10 po LD BC,nn). Nově 0 = začátek přijetí.
+
+Řetěz víc než 64 prefixů DD/FD z paměti:
+  Po stropu kroku se poslední prefix "vrátil" (rPC--) a četl znovu; mezi
+  kroky se přijalo přerušení (návrat doprostřed řetězu, instrukce za ním
+  bez prefixu), post_step proběhl navíc a čekací takty M1 vráceného
+  bajtu se počítaly dvakrát. Pokračování drží im0_seq = Z80_IM0_SEQ_MEM
+  a poslední prefix v im0_prefix; řetěz s instrukcí je jedna instrukce
+  i přes hranici kroku (na čipu se uvnitř řetězu prefixů přerušení
+  nepřijme). Pokračování provádí nová, čtvrtá varianta jádra
+  z80_execute_memcont; vstup per-step a batch jádra je beze změny a pole
+  int_ack_* leží za horkými poli z80_t (obojí jinak zpomalilo z80_step
+  o 8 až 10 %, viz docs/benchmark_cz.txt).
+
+Testy: tests/test_int_ack.c, tests/test_prefix_chain.c, tests/test_im0.c.
+
 v0.3.12 (2026-12-14)
 ---------------------
 Bugfixy: řetěz prefixů v IM 0, zdroj opkódů IM 0 při nové žádosti, čekací
